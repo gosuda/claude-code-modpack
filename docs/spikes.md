@@ -20,12 +20,12 @@ The raw receipts stay on the machine that ran them and are not in this repositor
 | S2e | Is a body over 4 MiB visible to the hook? | pass | No context cap for routed agents |
 | S3 | Can a `turn.step` abort-and-retry carry a reminder? | fail | The plan's fallback: prose rules do not interrupt |
 | S4a–c | `/config` rows, `config.describe` relabel and hide, `config.set` deny | pass | One labelled row per field; settings hide while their switch is off |
-| S4d | `/plugin configure` sets a secret | not run | Owed before Wave 4 |
+| S4d | `/plugin configure` sets a secret | pass | Keys go to the credentials store. The dialog skips `config.set`, so `parse` still checks what it saves |
 | S4e | Does a switch-off reload remove the feature's parts? | pass with a fallback | Hooks, commands and agent types go; a tool stays, and a core `tool.list` hook removes it |
 | S4f | Do about 50 `userConfig` fields load? | pass | The field shape below |
 | S5 | Vendored Valibot and re2js under strict `tsc` | pass | `declaration: true` and `skipLibCheck: true` |
 | S6 | OpenRouter Decisions | not run: needs a key | Owed before Wave 4 |
-| S7 | Does `DISABLE_NON_ESSENTIAL_MODEL_CALLS` refuse the plugin's model calls? Is `$.env.set` visible? | partial | The variable refuses nothing. The network capture is still owed |
+| S7 | Does `DISABLE_NON_ESSENTIAL_MODEL_CALLS` refuse the plugin's model calls? Is `$.env.set` visible? | partial | The variable refuses nothing. Hook-level evidence was accepted on 2026-12-04, so no network capture runs |
 | S8 | Secret masking | partial: the headless arm passes | REPL and Poll rows owed |
 | S9 | Can project settings set plugin options? | pass | Options never come from project or local settings |
 | S10 | Hook order within one plugin | pass | The first registered hook is outermost, so the unmask hook is registered last |
@@ -154,6 +154,18 @@ What the pack does:
 - `config.set` refuses bad values with a reason.
 - The always-on core removes the tools of switched-off features in a `tool.list` hook. Agent types and commands need nothing: a reload drops them.
 
+### S4d: `/plugin configure`
+
+Run in Wave 1 verification, in a throwaway `CLAUDE_CONFIG_DIR` with a fake key. Receipts: `wave1/w1-verify/caps/44` to `51`.
+
+- With `--plugin-dir` the plugin id is `cc-modpack@inline`. One dialog lists all 68 fields, keys last.
+- A saved key goes to the config folder's `.credentials.json`, never to `settings.json`. The real `~/.claude/.credentials.json` was checked with `stat` only, and its mtime did not change.
+- Saving reloads the module. `/modpack` then shows the key as set, and the debug log holds no copy of it.
+- The dialog does not run `config.set`. It saved `http://bad.example` as the judge base URL; `parse` fell back to the default and `/modpack` listed the problem.
+- The dialog writes every boolean and choice value, defaults included, into user settings, and draws text and number defaults blank.
+
+What the pack does: the README sends people to `/plugin configure` for keys only, and `parse` never trusts a value because it was saved.
+
 ### S4f: `userConfig` shape
 
 Runs: a1 `run1` and the `validate` and `plugin test` logs.
@@ -191,7 +203,7 @@ Runs: a4 `s7-*` (13 runs).
 - `$.env.set("DISABLE_TELEMETRY", "1")` is visible to `$.env.get` and to Bash children.
 - `$.settings.read` never shows it; read the live value with `$.env.get`.
 - No first-party event batch reached `http.fetch` in the three runs with the variable set. One reached it in seven of eight runs without it.
-- That is hook-level evidence, not a network capture; the capture is still owed.
+- That is hook-level evidence, not a network capture. It was accepted as enough on 2026-12-04.
 
 The pack's own plan for privacy stands: write the keys to settings.json after `$.ui.ask`, effective at the next start. An `api-error` 429 from `$.model.complete` means "unavailable now", with no fallback call.
 
@@ -309,9 +321,7 @@ Three receipts were re-run by hand on 2.1.337 after the wave, all headless, so t
 
 | Check | Needed by | Why it has not run |
 |---|---|---|
-| S4d | Wave 4 (keys) | `/plugin configure` writes the credentials store |
 | S1: `edit()` in a script and a script that catches a refusal; S8: REPL and Poll rows | Wave 2 | One interactive Code-Mode-on session covers all three |
-| S7 network capture | Wave 2 (Privacy) | No capture tool here |
 | S12 terminal display, S14a, S14b, S14c | Wave 3 | Needs a person looking at the terminal, and a desktop session |
 | S6 | Wave 4 | Needs an OpenRouter key |
 | S2b, S2c, S2f; S2d under real tool deferral | Wave 5 | Needs provider keys |

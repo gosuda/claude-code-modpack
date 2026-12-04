@@ -1,0 +1,15 @@
+Claude Code Modpack
+Copyright 2026 gosuda
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+Unofficial; not affiliated with Anthropic.
+
+This product includes third-party software under its own license:
+
+Valibot 1.6.0, in hooks/vendor/valibot/
+Copyright (c) Fabian Hiller
+MIT License; full text in hooks/vendor/valibot/LICENSE.md
+
+re2js 2.10.0, in hooks/vendor/re2js/
+Copyright (c) 2023 Oleksii Vasyliev
+MIT License; full text in hooks/vendor/re2js/LICENSE
