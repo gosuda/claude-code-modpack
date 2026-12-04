@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { outbound } from '../hooks/core/outbound'
+import { Outbound } from '../hooks/core/outbound'
 
 // Every fixture is joined from parts, so a secret scan of this folder flags nothing.
 const BODY = 'Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z'
@@ -16,6 +16,8 @@ const END_RSA = '-----END ' + 'RSA PRIVATE KEY-----'
 const PRIVATE_KEY = BEGIN_RSA + KEY_LINES + END_RSA
 
 const redacted = (label: string): string => `⟦SECRET:${label}:REDACTED⟧`
+// A load with no key set and Secret masking off: the format rules alone.
+const outbound = new Outbound({})
 
 test('each key and token format is redacted', () => {
   const cases: readonly (readonly [string, string])[] = [
@@ -31,27 +33,73 @@ test('each key and token format is redacted', () => {
     [`${AWS_KEY}${'sk-' + BODY}`, `${redacted('AWS_ACCESS_KEY')}${redacted('API_KEY')}`],
     [`Bearer ${BODY}.${AWS_KEY}.${BODY}`, `Bearer ${redacted('BEARER_TOKEN')}`],
   ]
-  for (const [text, sent] of cases) expect(outbound(text)).toBe(sent)
+  for (const [text, sent] of cases) expect(outbound.redact(text)).toBe(sent)
 })
 
 test('a key block cut short is redacted from the cut', () => {
-  expect(outbound(`head\n${BEGIN_RSA}${KEY_LINES}`)).toBe(`head\n${redacted('PRIVATE_KEY')}`)
-  expect(outbound(`tail:\n\n${KEY_LINES}${END_RSA}\nafter`)).toBe(`tail:\n\n${redacted('PRIVATE_KEY')}\nafter`)
+  expect(outbound.redact(`head\n${BEGIN_RSA}${KEY_LINES}`)).toBe(`head\n${redacted('PRIVATE_KEY')}`)
+  expect(outbound.redact(`tail:\n\n${KEY_LINES}${END_RSA}\nafter`)).toBe(`tail:\n\n${redacted('PRIVATE_KEY')}\nafter`)
 })
 
 test('keys inside JSON-escaped text are redacted', () => {
   const escaped = (text: string): string => text.replaceAll('\n', '\\n')
-  expect(outbound(`{"keys":"${ANTHROPIC_KEY}\\n${OPENAI_KEY}"}`)).toBe(
+  expect(outbound.redact(`{"keys":"${ANTHROPIC_KEY}\\n${OPENAI_KEY}"}`)).toBe(
     `{"keys":"${redacted('ANTHROPIC_KEY')}\\n${redacted('API_KEY')}"}`,
   )
-  expect(outbound(`{"auth":"x\\nBearer ${JWT}"}`)).toBe(`{"auth":"x\\nBearer ${redacted('BEARER_TOKEN')}"}`)
-  expect(outbound(`{"private_key":"${escaped(PRIVATE_KEY)}\\n"}`)).toBe(`{"private_key":"${redacted('PRIVATE_KEY')}\\n"}`)
-  expect(outbound(`{"tail":"${escaped(KEY_LINES + END_RSA)}"}`)).toBe(`{"tail":"${redacted('PRIVATE_KEY')}"}`)
+  expect(outbound.redact(`{"auth":"x\\nBearer ${JWT}"}`)).toBe(`{"auth":"x\\nBearer ${redacted('BEARER_TOKEN')}"}`)
+  expect(outbound.redact(`{"private_key":"${escaped(PRIVATE_KEY)}\\n"}`)).toBe(`{"private_key":"${redacted('PRIVATE_KEY')}\\n"}`)
+  expect(outbound.redact(`{"tail":"${escaped(KEY_LINES + END_RSA)}"}`)).toBe(`{"tail":"${redacted('PRIVATE_KEY')}"}`)
 })
 
 test('keys after a URL escape or a JSON \\u escape are redacted', () => {
-  expect(outbound(`q=api_key%3D${OPENAI_KEY}&x=1`)).toBe(`q=api_key%3D${redacted('API_KEY')}&x=1`)
-  expect(outbound(`{"k":"\\u0022${ANTHROPIC_KEY}\\u0022"}`)).toBe(`{"k":"\\u0022${redacted('ANTHROPIC_KEY')}\\u0022"}`)
+  expect(outbound.redact(`q=api_key%3D${OPENAI_KEY}&x=1`)).toBe(`q=api_key%3D${redacted('API_KEY')}&x=1`)
+  expect(outbound.redact(`{"k":"\\u0022${ANTHROPIC_KEY}\\u0022"}`)).toBe(`{"k":"\\u0022${redacted('ANTHROPIC_KEY')}\\u0022"}`)
+})
+
+test('a bearer token ends at its = padding, so a Bearer right after it is redacted too', () => {
+  const first = 'tok1' + BODY
+  const second = 'tok2' + BODY
+  const sent = outbound.redact(`Bearer ${first}=Bearer ${second}`)
+  expect(sent).toBe(`Bearer ${redacted('BEARER_TOKEN')}Bearer ${redacted('BEARER_TOKEN')}`)
+})
+
+test('a bearer token after a URL-encoded space is redacted', () => {
+  expect(outbound.redact(`h=Authorization%3A%20Bearer%20${JWT}&x=1`)).toBe(`h=Authorization%3A%20Bearer%20${redacted('BEARER_TOKEN')}&x=1`)
+})
+
+test("the pack's own keys are redacted by value, whatever their shape, longest first", () => {
+  const unknownShape = 'ts1.' + BODY + '#!~'
+  const refused = 'mm ' + BODY + ' spaced'
+  const gate = new Outbound({
+    typesafe_key: ' ' + unknownShape + '\n',
+    minimax_key: refused,
+    zai_key: BODY.slice(0, 16),
+    deepseek_key: BODY,
+    moonshot_key: '  ',
+    judge_model: 'jev-1.14.0',
+  })
+  expect(gate.redact(`k=${unknownShape}; "${refused}"; ${BODY}; jev-1.14.0`)).toBe(
+    `k=${redacted('TYPESAFE_KEY')}; "${redacted('MINIMAX_KEY')}"; ${redacted('DEEPSEEK_KEY')}; jev-1.14.0`,
+  )
+  expect(String(gate) + JSON.stringify(gate)).not.toContain(BODY)
+})
+
+test('the masker sees text without own keys, runs before the format rules, and a masker that throws stops the send', () => {
+  const own = 'own-' + BODY
+  const gate = new Outbound({ openrouter_key: own })
+  const seen: string[] = []
+  gate.maskWith((text) => {
+    seen.push(text)
+    return text.replaceAll('hunter2-password', '⟦SECRET:PASSWORD:a1b2⟧')
+  })
+  expect(gate.redact(`pw hunter2-password, key ${own}, id ${AWS_KEY}`)).toBe(
+    `pw ⟦SECRET:PASSWORD:a1b2⟧, key ${redacted('OPENROUTER_KEY')}, id ${redacted('AWS_ACCESS_KEY')}`,
+  )
+  expect(seen).toEqual([`pw hunter2-password, key ${redacted('OPENROUTER_KEY')}, id ${AWS_KEY}`])
+  gate.maskWith(() => {
+    throw new Error('masker broke')
+  })
+  expect(() => gate.redact('anything')).toThrow('masker broke')
 })
 
 test('text without secrets passes byte for byte', () => {
@@ -67,8 +115,8 @@ test('text without secrets passes byte for byte', () => {
     '$$ is the PID in bash: echo $$ and `date`',
     redacted('AWS_ACCESS_KEY') + ' stays as it is',
   ]
-  for (const text of corpus) expect(outbound(text)).toBe(text)
-  expect(outbound(corpus.join('\n'))).toBe(corpus.join('\n'))
+  for (const text of corpus) expect(outbound.redact(text)).toBe(text)
+  expect(outbound.redact(corpus.join('\n'))).toBe(corpus.join('\n'))
 })
 
 function generator(seed: number): () => number {
@@ -95,7 +143,8 @@ function secrets(rand: () => number): readonly Planted[] {
     for (let i = int(min, max); i > 0; i -= 1) text += chars.charAt(Math.floor(rand() * chars.length))
     return text
   }
-  const token = run(ALNUM + '_.~+/=-', 16, 80)
+  // RFC 6750's token68: "=" only as padding at the end.
+  const token = run(ALNUM + '_.~+/-', 16, 80) + '='.repeat(int(0, 2))
   const lines = run(ALNUM + '+/', 16, 64) + '\n' + run(ALNUM + '+/', 4, 64) + '=\n'
   const kind = ['RSA ', 'EC ', 'OPENSSH ', ''][int(0, 3)] ?? ''
   const whole = (text: string): Planted => ({ text, secret: text })
@@ -135,8 +184,8 @@ test('property: redaction is idempotent', { timeoutMs: 60_000 }, () => {
       else text += pick(rand, [...ALNUM, ...OTHER])
       if (rand() < 0.5) text += pick(rand, ['', ' ', '\n', '-', '_', '.'])
     }
-    const once = outbound(text)
-    if (outbound(once) !== once) failures.push(`seed ${seed} case ${index}: ${JSON.stringify(text)}`)
+    const once = outbound.redact(text)
+    if (outbound.redact(once) !== once) failures.push(`seed ${seed} case ${index}: ${JSON.stringify(text)}`)
   }
   expect(failures).toEqual([])
 })
@@ -157,7 +206,7 @@ test('property: no part of a planted secret is sent', { timeoutMs: 60_000 }, () 
         text += pick(rand, [' ', '\n', '']) + pick(rand, ['word', 'é한😀', 'x = 1;', 'path/to/file.ts', '{"a":1}'])
       }
     }
-    const sent = outbound(text)
+    const sent = outbound.redact(text)
     for (const { secret } of planted) {
       for (let at = 0; at + 12 <= secret.length; at += 1) {
         if (!sent.includes(secret.slice(at, at + 12))) continue

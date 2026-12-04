@@ -1,6 +1,13 @@
 // The one table of features. plugin.json declares the same keys in this order:
 // each switch, then its own settings, then the settings of each group it is the
 // first to use. Secrets come last; they are never /config rows.
+//
+// Features install in this order, and the first hook registered runs outermost
+// (docs/spikes.md S10). Secret masking is the last row, so its unmask runs
+// innermost and no other feature sees a real secret value. A test holds that.
+
+/** plugin.json's name. Rows are keyed "<plugin>.<field>" and tools "mcp__<plugin>__<name>"; scripts/drift.ts checks it. */
+export const PLUGIN = 'cc-modpack'
 
 export const GROUPS = {
   judge: {
@@ -17,6 +24,8 @@ export const GROUPS = {
   },
 } as const
 
+// `needs` names the feature an add-on belongs to. The add-on counts as off,
+// and its /config row hides, while that feature is off.
 export const FEATURES = [
   {
     id: 'stop_gate',
@@ -119,13 +128,6 @@ export const FEATURES = [
     needs: null,
   },
   {
-    id: 'secret_masking',
-    label: 'Secret masking',
-    settings: ['secret_masking_extra_patterns', 'secret_masking_min_length', 'secret_masking_show_labels'],
-    groups: [],
-    needs: null,
-  },
-  {
     id: 'loop_guard',
     label: 'Loop guard',
     settings: ['loop_guard_limit'],
@@ -159,6 +161,13 @@ export const FEATURES = [
     groups: [],
     needs: null,
   },
+  {
+    id: 'secret_masking',
+    label: 'Secret masking',
+    settings: ['secret_masking_extra_patterns', 'secret_masking_min_length', 'secret_masking_show_labels'],
+    groups: [],
+    needs: null,
+  },
 ] as const
 
 export type Feature = (typeof FEATURES)[number]
@@ -167,3 +176,6 @@ export type GroupId = keyof typeof GROUPS
 export type SettingKey = Feature['settings'][number] | (typeof GROUPS)[GroupId]['settings'][number]
 export type SecretKey = (typeof GROUPS)[GroupId]['secrets'][number]
 export type OptionKey = FeatureId | SettingKey | SecretKey
+
+/** The key fields, each once, in manifest order. */
+export const SECRET_KEYS: readonly SecretKey[] = [...new Set(Object.values(GROUPS).flatMap((group) => group.secrets))]

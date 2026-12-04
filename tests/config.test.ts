@@ -113,12 +113,41 @@ test('refusal lets good values and foreign keys through', () => {
   expect(refusal({}, 'not_a_modpack_key', 'anything')).toBeUndefined()
 })
 
-test('Diagram check needs Diagrams on', () => {
-  expect(refusal({ diagrams: false }, 'diagram_check', true)).toBe('needs Diagrams on')
-  expect(refusal({ diagrams: true }, 'diagram_check', true)).toBeUndefined()
+test('Diagram check is an add-on: off with no option problem while Diagrams is off, and refused on then', () => {
   const { config, issues } = parse({ diagram_check: true })
   expect(isOff(config, 'diagram_check')).toBe(true)
-  expect(issues).toEqual([{ key: 'diagram_check', message: 'needs Diagrams on' }])
+  expect(issues).toEqual([])
+  expect(parse({ diagrams: true, diagram_check: true }).config.diagram_check).toEqual({ enabled: true, checkWrittenFiles: false })
+  expect(refusal({}, 'diagram_check', true)).toBe('needs Diagrams on')
+  expect(refusal({ diagrams: false }, 'diagram_check', true)).toBe('needs Diagrams on')
+  expect(refusal({ diagrams: true }, 'diagram_check', true)).toBeUndefined()
+  expect(refusal({ diagram_check: true }, 'diagram_check', false)).toBeUndefined()
+  expect(refusal({ diagrams: true, diagram_check: true }, 'diagrams', false)).toBeUndefined()
+})
+
+test('an extra route may not name a type that has its own row, or list a type twice, in any case', () => {
+  const cases: readonly (readonly [string, string])[] = [
+    ['explore=zai', 'Explore has its own row'],
+    ['PLAN=minimax', 'Plan has its own row'],
+    ['General-Purpose=deepseek', 'general-purpose has its own row'],
+    ['reviewer=zai, Reviewer=minimax', 'Reviewer is listed twice'],
+  ]
+  for (const [value, message] of cases) expect([value, refusal({}, 'subagent_routing_extra_routes', value)]).toEqual([value, message])
+})
+
+test('a pattern that can match empty text at any position is refused', () => {
+  const empty = ['\\b', '\\b(?:foo)?', '\\B', '^', '$', '(?m)^', 'a*', 'a|', '(?i)z|', '(?:)', '^$', '[\\s\\S]*']
+  for (const pattern of empty) {
+    expect([pattern, refusal({}, 'secret_masking_extra_patterns', 'AKIA[0-9A-Z]{16} ' + pattern)]).toEqual([pattern, 'pattern 2 matches empty text'])
+  }
+  expect(refusal({}, 'secret_masking_extra_patterns', '\\bghp_[A-Za-z0-9]{36}\\b token=[a-z]+$')).toBeUndefined()
+})
+
+test('the judge base URL must spell https:// itself', () => {
+  for (const url of ['https:evil.example', 'HTTPS:evil.example', 'https:/evil.example', 'https:\\\\evil.example', 'https:\\/evil.example']) {
+    expect([url, refusal({}, 'judge_base_url', url)]).toEqual([url, 'must start with https://'])
+  }
+  expect(refusal({}, 'judge_base_url', 'HTTPS://Judge.Example')).toBeUndefined()
 })
 
 test('the judge base URL takes any bare https origin for either backend, and never echoes a refused URL', () => {

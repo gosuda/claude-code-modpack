@@ -1,9 +1,10 @@
-// Checks that plugin.json declares exactly the fields features.ts and
-// config.ts expect, in order, with defaults config.ts parses the same way.
+// Checks that plugin.json has the name the hooks use and declares exactly the
+// fields features.ts and config.ts expect, in order, with defaults config.ts
+// parses the same way.
 // It runs under bun, because `claude plugin test` has no $.config.list.
 import * as v from '../hooks/vendor/valibot/index.mjs'
 import { RE2JS } from '../hooks/vendor/re2js/index.js'
-import { FEATURES, GROUPS } from '../hooks/core/features'
+import { FEATURES, GROUPS, PLUGIN } from '../hooks/core/features'
 import { parse, refusal } from '../hooks/core/config'
 
 const title = v.pipe(v.string(), v.minLength(1))
@@ -20,16 +21,17 @@ const Field = v.variant('type', [
     sensitive: v.optional(v.literal(true)),
   }),
 ])
-const Manifest = v.object({ userConfig: v.record(v.string(), Field) })
+const Manifest = v.object({ name: v.string(), userConfig: v.record(v.string(), Field) })
 
 const read = v.safeParse(Manifest, await Bun.file(new URL('../.claude-plugin/plugin.json', import.meta.url)).json())
 if (!read.success) {
-  for (const issue of read.issues) console.log(`plugin.json userConfig.${(issue.path ?? []).map((item) => String(item.key)).slice(1).join('.')}: ${issue.message}`)
+  for (const issue of read.issues) console.log(`plugin.json ${(issue.path ?? []).map((item) => String(item.key)).join('.')}: ${issue.message}`)
   console.log('DRIFT CHECK FAILED')
   process.exit(1)
 }
 const fields = read.output.userConfig
 const problems: string[] = []
+if (read.output.name !== PLUGIN) problems.push(`plugin.json name is "${read.output.name}", but the hooks use "${PLUGIN}"`)
 
 const expected: string[] = []
 const seenGroups = new Set<string>()

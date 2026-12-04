@@ -358,30 +358,6 @@
       ],
       "default": "openrouter"
     },
-    "secret_masking": {
-      "type": "boolean",
-      "title": "Secret masking",
-      "description": "Show secrets to the model as placeholders. Tools still get the real value. Best effort.",
-      "default": false
-    },
-    "secret_masking_extra_patterns": {
-      "type": "string",
-      "title": "Secret masking · extra patterns",
-      "description": "More secret patterns as RE2 regexes, separated by spaces. Write a space as \\s.",
-      "default": ""
-    },
-    "secret_masking_min_length": {
-      "type": "number",
-      "title": "Secret masking · min length",
-      "description": "Shortest value, in characters, that counts as a secret, from 4 to 256.",
-      "default": 8
-    },
-    "secret_masking_show_labels": {
-      "type": "boolean",
-      "title": "Secret masking · show labels",
-      "description": "Name the kind of secret inside each placeholder.",
-      "default": true
-    },
     "loop_guard": {
       "type": "boolean",
       "title": "Loop guard",
@@ -470,6 +446,30 @@
       "type": "boolean",
       "title": "Privacy · error reporting off",
       "description": "Set DISABLE_ERROR_REPORTING.",
+      "default": true
+    },
+    "secret_masking": {
+      "type": "boolean",
+      "title": "Secret masking",
+      "description": "Show secrets to the model as placeholders. Tools still get the real value. Best effort.",
+      "default": false
+    },
+    "secret_masking_extra_patterns": {
+      "type": "string",
+      "title": "Secret masking · extra patterns",
+      "description": "More secret patterns as RE2 regexes, separated by spaces. Write a space as \\s.",
+      "default": ""
+    },
+    "secret_masking_min_length": {
+      "type": "number",
+      "title": "Secret masking · min length",
+      "description": "Shortest value, in characters, that counts as a secret, from 4 to 256.",
+      "default": 8
+    },
+    "secret_masking_show_labels": {
+      "type": "boolean",
+      "title": "Secret masking · show labels",
+      "description": "Name the kind of secret inside each placeholder.",
       "default": true
     },
     "typesafe_key": {

@@ -102,11 +102,6 @@ export type Settings = {
     readonly routes: Routes
   }
   readonly ask_model: { readonly defaultRoute: Provider; readonly routes: Routes }
-  readonly secret_masking: {
-    readonly extraPatterns: readonly RE2JS[]
-    readonly minLength: number
-    readonly showLabels: boolean
-  }
   readonly loop_guard: { readonly limit: number }
   readonly diagrams: {
     readonly engine: (typeof ENGINES)[number]
@@ -117,6 +112,11 @@ export type Settings = {
   }
   readonly diagram_check: { readonly checkWrittenFiles: boolean }
   readonly privacy: { readonly analyticsOff: boolean; readonly errorReportingOff: boolean }
+  readonly secret_masking: {
+    readonly extraPatterns: readonly RE2JS[]
+    readonly minLength: number
+    readonly showLabels: boolean
+  }
 }
 
 export type Off = { readonly enabled: false }
@@ -196,13 +196,14 @@ function judgeOrigin(raw: string): Parsed<string | null> {
   const text = raw.trim()
   if (text === '') return ok(null)
   if (!/^[\x21-\x7e]+$/.test(text)) return no('must be plain ASCII with no spaces')
+  // The URL parser reads "https:host" as https://host, so the text itself must spell "https://".
+  if (!/^https:\/\//i.test(text)) return no('must start with https://')
   let url: URL
   try {
     url = new URL(text)
   } catch {
     return no('is not a URL')
   }
-  if (url.protocol !== 'https:') return no('must be an https URL')
   if (url.username !== '' || url.password !== '' || url.port !== '' || url.pathname !== '/' || url.search !== '' || url.hash !== '') {
     return no('must be a bare origin, with no user, path, query, fragment or port other than 443')
   }
@@ -273,13 +274,26 @@ function routeTable(raw: string): Parsed<readonly ExtraRoute[]> {
     const agentType = item.slice(0, at).trim()
     const name = item.slice(at + 1).trim()
     if (!AGENT_TYPE.test(agentType)) return no(`${quote(agentType)} is not an agent type name`)
-    if (OWN_ROUTE_ROWS.includes(agentType)) return no(`${agentType} has its own row`)
-    if (table.some((entry) => entry.agentType === agentType)) return no(`${agentType} is listed twice`)
+    const ownRow = OWN_ROUTE_ROWS.find((row) => row.toLowerCase() === agentType.toLowerCase())
+    if (ownRow !== undefined) return no(`${ownRow} has its own row`)
+    if (table.some((entry) => entry.agentType.toLowerCase() === agentType.toLowerCase())) return no(`${agentType} is listed twice`)
     const route = ROUTES.find((r) => r === name)
     if (route === undefined) return no(`${quote(name)} is not a route; use one of: ${ROUTES.join(', ')}`)
     table.push({ agentType, route })
   }
   return ok(table)
+}
+
+// A pattern that matches empty text somewhere would mask between characters. Each
+// zero-width form (^, $, \b, \B, an empty alternative) holds somewhere in these.
+const EMPTY_PROBES: readonly string[] = ['', 'Az09 aZ 90 .,;:!?\'"`~@#$%^&*()[]{}<>/\\|-_+= end']
+
+function matchesEmpty(pattern: RE2JS, text: string): boolean {
+  const matcher = pattern.matcher(text)
+  while (matcher.find()) {
+    if (matcher.start() === matcher.end()) return true
+  }
+  return false
 }
 
 function patternList(raw: string): Parsed<readonly RE2JS[]> {
@@ -292,7 +306,7 @@ function patternList(raw: string): Parsed<readonly RE2JS[]> {
     let pattern: RE2JS
     try {
       pattern = RE2JS.compile(item)
-      if (pattern.matcher('').find()) return no(`pattern ${n} matches empty text`)
+      if (EMPTY_PROBES.some((probe) => matchesEmpty(pattern, probe))) return no(`pattern ${n} matches empty text`)
     } catch {
       return no(`pattern ${n} is not a valid RE2 pattern`)
     }
@@ -353,10 +367,6 @@ const DECLARED = {
   routes_openrouter_model: field('', text(catalogModel)),
   ask_model: field(false, toggle),
   ask_model_default_route: field('openrouter', choice(PROVIDERS)),
-  secret_masking: field(false, toggle),
-  secret_masking_extra_patterns: field('', text(patternList)),
-  secret_masking_min_length: field(8, whole(4, 256)),
-  secret_masking_show_labels: field(true, toggle),
   loop_guard: field(false, toggle),
   loop_guard_limit: field(4, whole(1, 100)),
   diagrams: field(false, toggle),
@@ -370,6 +380,10 @@ const DECLARED = {
   privacy: field(false, toggle),
   privacy_analytics_off: field(true, toggle),
   privacy_error_reporting_off: field(true, toggle),
+  secret_masking: field(false, toggle),
+  secret_masking_extra_patterns: field('', text(patternList)),
+  secret_masking_min_length: field(8, whole(4, 256)),
+  secret_masking_show_labels: field(true, toggle),
   typesafe_key: field('', text(secret)),
   openrouter_key: field('', text(secret)),
   minimax_key: field('', text(secret)),
@@ -399,11 +413,9 @@ export function parse(options: Readonly<Record<string, unknown>>): ParseResult {
   }
 
   const enabled = new Map<FeatureId, boolean>(FEATURES.map((feature) => [feature.id, read(feature.id)]))
+  // An add-on counts as off while the feature it needs is off; that is no option problem.
   for (const feature of FEATURES) {
-    if (feature.needs === null || enabled.get(feature.id) !== true || enabled.get(feature.needs) === true) continue
-    const needed = FEATURES.find((f) => f.id === feature.needs)?.label ?? feature.needs
-    issues.push({ key: feature.id, message: `needs ${needed} on` })
-    enabled.set(feature.id, false)
+    if (feature.needs !== null && enabled.get(feature.needs) !== true) enabled.set(feature.id, false)
   }
 
   const backend = read('judge_backend')
@@ -459,11 +471,6 @@ export function parse(options: Readonly<Record<string, unknown>>): ParseResult {
       routes,
     },
     ask_model: { defaultRoute: read('ask_model_default_route'), routes },
-    secret_masking: {
-      extraPatterns: read('secret_masking_extra_patterns'),
-      minLength: read('secret_masking_min_length'),
-      showLabels: read('secret_masking_show_labels'),
-    },
     loop_guard: { limit: read('loop_guard_limit') },
     diagrams: {
       engine: read('diagrams_default_engine'),
@@ -474,6 +481,11 @@ export function parse(options: Readonly<Record<string, unknown>>): ParseResult {
     },
     diagram_check: { checkWrittenFiles: read('diagram_check_written_files') },
     privacy: { analyticsOff: read('privacy_analytics_off'), errorReportingOff: read('privacy_error_reporting_off') },
+    secret_masking: {
+      extraPatterns: read('secret_masking_extra_patterns'),
+      minLength: read('secret_masking_min_length'),
+      showLabels: read('secret_masking_show_labels'),
+    },
   }
 
   const pick = <K extends FeatureId>(id: K): FeatureConfig<K> =>
@@ -492,20 +504,25 @@ export function parse(options: Readonly<Record<string, unknown>>): ParseResult {
     turn_watchdog: pick('turn_watchdog'),
     subagent_routing: pick('subagent_routing'),
     ask_model: pick('ask_model'),
-    secret_masking: pick('secret_masking'),
     loop_guard: pick('loop_guard'),
     diagrams: pick('diagrams'),
     diagram_check: pick('diagram_check'),
     privacy: pick('privacy'),
+    secret_masking: pick('secret_masking'),
   }
   return { config, issues }
 }
 
 /**
  * Why config.set should refuse `value` for the bare field `key`, or undefined
- * to let it through: the issue parse raises for that key, cross-field rules
- * included.
+ * to let it through: the issue parse raises for that key, or an add-on
+ * switched on while the feature it needs is off.
  */
 export function refusal(options: Readonly<Record<string, unknown>>, key: string, value: unknown): string | undefined {
-  return parse({ ...options, [key]: value }).issues.find((issue) => issue.key === key)?.message
+  const { config, issues } = parse({ ...options, [key]: value })
+  const issue = issues.find((item) => item.key === key)
+  if (issue !== undefined) return issue.message
+  const needs = FEATURES.find((feature) => feature.id === key)?.needs ?? null
+  if (needs === null || value !== true || config[needs].enabled) return undefined
+  return `needs ${FEATURES.find((feature) => feature.id === needs)?.label ?? needs} on`
 }

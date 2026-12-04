@@ -13,7 +13,7 @@ The raw receipts stay on the machine that ran them and are not in this repositor
 
 | # | Question | Verdict | What the pack does |
 |---|---|---|---|
-| S1 | Do script calls raise the tool hooks, and do rewrite, deny and `context` reach the model? | pass for Bash and Write. `edit()` and caught refusals are still owed | Advisory text goes through `tool.call`'s `context`, never through `tool.run`'s |
+| S1 | Do script calls raise the tool hooks, and do rewrite, deny and `context` reach the model? | pass for Bash, Write and Edit, and for a refusal the script catches | Advisory text goes through `tool.call`'s `context`, never through `tool.run`'s |
 | S2a | Does a non-Claude model id set at `agent.spawn` reach the request body? | pass | The routing mark is the route's model id |
 | S2b, S2c, S2f | Does a tag survive, does SSE stream live, and do five providers finish a tool loop? | not run: needs provider keys | Owed before Wave 5 |
 | S2d | One real body for the allowlist | partial | The allowlist below. No `tool_reference` block was seen on the wire |
@@ -26,7 +26,7 @@ The raw receipts stay on the machine that ran them and are not in this repositor
 | S5 | Vendored Valibot and re2js under strict `tsc` | pass | `declaration: true` and `skipLibCheck: true` |
 | S6 | OpenRouter Decisions | not run: needs a key | Owed before Wave 4 |
 | S7 | Does `DISABLE_NON_ESSENTIAL_MODEL_CALLS` refuse the plugin's model calls? Is `$.env.set` visible? | partial | The variable refuses nothing. Hook-level evidence was accepted on 2026-12-04, so no network capture runs |
-| S8 | Secret masking | partial: the headless arm passes | REPL and Poll rows owed |
+| S8 | Secret masking | pass in both modes, REPL and Poll rows included | Masks rows at five `session.append` doors and restores values at `tool.call`, innermost of the pack's hooks |
 | S9 | Can project settings set plugin options? | pass | Options never come from project or local settings |
 | S10 | Hook order within one plugin | pass | The first registered hook is outermost, so the unmask hook is registered last |
 | S11 | Does nomnoml run in the mod environment? | pass | Runs in-process, with no bun or node fallback |
@@ -57,7 +57,13 @@ Runs: a3 `off` (headless, haiku) and a3 `on`, `on2`, `on3` (Code Mode on, sonnet
 
 **Async dispatch.** A `tool.call` hook on `REPL` sees only the dispatch: `next` resolves with `asyncDispatched: true` before the script's inner calls run.
 
-**Not exercised:** `edit()` inside a script, a script that catches the refusal, and a REPL hook under a mode that asks for permission.
+**Wave 2 checks.** Run w2-verify `on`: Code Mode on, sonnet, every Wave 2 switch on, with a second plugin that recorded each `tool.call` it saw.
+- `edit()` inside a script raises `tool.call` under `Edit`, with a `repl_` id. A placeholder in its `old_string` was restored, and the file got the real value.
+- A script that catches a refusal still lets the model see it. The script ran ``try { await $`echo '<unknown placeholder>'` } catch {}`` and ended normally. The eval's event still carried a `<refused>` block, "Tool calls that were refused while this script ran:", naming Bash and quoting the reason, and the model quoted it.
+- An uncaught refusal throws `ShellError: Command failed with exit code 1`. The UI shows "1 action not run · permission denied" with the reason.
+- The recording plugin's `tool.call` hook has no matcher. It saw the scripts' inner Bash, Edit and Read calls, and none of the 13 REPL or 9 Poll calls. Wave 0's a3 hook, matched on `REPL`, did see the dispatch. The loop guard refused the fifth of six identical `$` calls made in six separate scripts, so a REPL dispatch did not reset its count.
+
+**Not exercised:** a REPL hook under a mode that asks for permission.
 
 What the pack does:
 - Every advisory string goes through `tool.call` `context`, and each string names its call (a path or a command).
@@ -207,7 +213,7 @@ Runs: a4 `s7-*` (13 runs).
 
 The pack's own plan for privacy stands: write the keys to settings.json after `$.ui.ask`, effective at the next start. An `api-error` 429 from `$.model.complete` means "unavailable now", with no fallback call.
 
-### S8: secret masking (Code Mode off)
+### S8: secret masking
 
 Runs: a4 `s8-a` and `s8-resume`.
 
@@ -217,7 +223,11 @@ Runs: a4 `s8-a` and `s8-resume`.
   - every engine body seen at `http.fetch`.
 - An `echo` of the placeholder ran with the real value, while the stored call kept the placeholder.
 - `cache_read_input_tokens` grew every turn: 31,579, then 36,404 and 36,567, and 36,744 after the resume. So the prompt prefix stayed byte-stable across the resume.
-- **Still owed:** the REPL and Poll rows, in an interactive Code-Mode-on session.
+
+**Wave 2 checks.** The built feature ran with every Wave 2 switch on.
+- **Code Mode off** (run w2-verify `off-M`, haiku): a fake AWS key read with `cat` showed only as its placeholder. `echo '<placeholder>' | tee` wrote the real key to the file, and its output came back masked. A made-up placeholder was refused with the reason. The key appeared 0 times in the stream output, 0 times in the transcript, and in none of the request bodies an `http.fetch` observer saw. A control run with every switch off showed the key 4 times in the stream output and 3 times in the transcript, and sent it in one request body.
+- **Code Mode on** (run w2-verify `on`, sonnet): the same steps through REPL scripts, plus `edit()` with a placeholder and a script that logged the secret file after 40 s, read back with Poll. The transcript held the key 0 times and placeholders 41 times. The Poll result that carried the late log held the placeholder, and so did the inner Bash rows. No request body held the key. In the builder's run w2-mask `on`, 4 of its 7 `poll_events` attachments carried script output with placeholders, and none held the key.
+- **Order across plugins.** A second plugin, loaded after the pack, ran its `tool.call` hook inside the pack's hooks, and saw the restored key in both modes. S10 orders hooks within one plugin only.
 
 ### S9: project settings
 
@@ -321,7 +331,6 @@ Three receipts were re-run by hand on 2.1.337 after the wave, all headless, so t
 
 | Check | Needed by | Why it has not run |
 |---|---|---|
-| S1: `edit()` in a script and a script that catches a refusal; S8: REPL and Poll rows | Wave 2 | One interactive Code-Mode-on session covers all three |
 | S12 terminal display, S14a, S14b, S14c | Wave 3 | Needs a person looking at the terminal, and a desktop session |
 | S6 | Wave 4 | Needs an OpenRouter key |
 | S2b, S2c, S2f; S2d under real tool deferral | Wave 5 | Needs provider keys |
