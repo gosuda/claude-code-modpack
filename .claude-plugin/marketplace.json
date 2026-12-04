@@ -1,0 +1,12 @@
+{
+  "name": "claude-code-modpack",
+  "owner": {
+    "name": "gosuda"
+  },
+  "plugins": [
+    {
+      "name": "claude-code-modpack",
+      "source": "./"
+    }
+  ]
+}
