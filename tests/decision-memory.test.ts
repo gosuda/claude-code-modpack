@@ -574,6 +574,38 @@ test('past four prompts in line one is skipped with a receipt, and the line drai
   expect(at.asked.length).toBe(5)
 })
 
+test('a prompt queued behind a slow extraction keeps the referents it entered with', { options: ON }, async ($, on) => {
+  let open = (): void => {}
+  const gate = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  const transcript: SessionMessage[] = [
+    { role: 'user', text: 'Which store?', toolUses: [] },
+    { role: 'assistant', text: 'SQLite or Postgres?', toolUses: [] },
+  ]
+  const at = floor(
+    on,
+    async () => {
+      await gate
+      return answered(reply([]))
+    },
+    { [KEY]: memoryOf({ consolidatedAt: T0 }) },
+    transcript,
+  )
+  await start($)
+  await submit($, 'For the cache, use SQLite, not Postgres.')
+  transcript.push({ role: 'user', text: 'For the cache, use SQLite, not Postgres.', toolUses: [] }, { role: 'assistant', text: 'Done. Should every service share it?', toolUses: [] })
+  await submit($, 'Yes, go with that for all of them')
+  transcript.push({ role: 'user', text: 'Yes, go with that for all of them', toolUses: [] }, { role: 'assistant', text: 'Light or dark UI theme?', toolUses: [] })
+  await at.clock.settle()
+  open()
+  await at.clock.settle()
+  const second = at.asked[1]?.prompt ?? ''
+  expect(at.asked.length).toBe(2)
+  expect(second).toContain('Done. Should every service share it?')
+  expect(second).not.toContain('Light or dark UI theme?')
+})
+
 const KEPT = memoryOf({ decisions: [decision('The local cache uses SQLite, not Postgres.', 'architecture', 'store')], consolidatedAt: T0 })
 
 test('the section is the list as session start read it, the same bytes all session, even after the list changes', { options: ON }, async ($, on) => {
