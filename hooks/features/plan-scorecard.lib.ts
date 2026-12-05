@@ -11,8 +11,8 @@
 
 import * as v from '../vendor/valibot/index.mjs'
 
-/** The plans folder under the home folder, where alone a plan file is read. */
-export const PLANS_DIR = '.claude/plans'
+/** The plans folder in Claude Code's own folder (CLAUDE_CONFIG_DIR, else ~/.claude), where alone a plan file is read. */
+export const PLANS_DIR = 'plans'
 
 // The parts of ExitPlanMode's result the route reads. Each is checked here: a path from a tool's result is untrusted.
 const PlanResult = v.looseObject({ plan: v.nullish(v.string()), filePath: v.optional(v.string()) })

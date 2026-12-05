@@ -143,17 +143,36 @@ for (const [why, path, realPaths] of [
     expect(read).toEqual([])
     expect(judged).toEqual([])
     expect(rows()).toEqual([])
-    expect(await modpack($)).toMatch(/\n {2}Plan scorecard +on, fell back: a plan went unreviewed: its file is not a \.md file in ~\/\.claude\/plans\n/)
+    expect(await modpack($)).toMatch(/\n {2}Plan scorecard +on, fell back: a plan went unreviewed: its file is not a \.md file in \/home\/u\/\.claude\/plans\n/)
   })
 }
 
-test('without HOME, a plan file is not read', { options: ON }, async ($, on) => {
+test('without HOME or CLAUDE_CONFIG_DIR, a plan file is not read', { options: ON }, async ($, on) => {
   const { clock } = floor(on, result(null, PLANS + '/p.md'), {})
   const read = files(on, { [PLANS]: PLANS, [PLANS + '/p.md']: PLANS + '/p.md' }, { [PLANS + '/p.md']: PLAN })
   const judged = judge(on, clock)
   await exitPlan($)
   expect([read, judged]).toEqual([[], []])
-  expect(await modpack($)).toMatch(/fell back: a plan went unreviewed: HOME is not set, so the plans folder is unknown\n/)
+  expect(await modpack($)).toMatch(/fell back: a plan went unreviewed: Claude Code's folder is unknown \(CLAUDE_CONFIG_DIR is not an absolute path, or HOME is not set\), so its plans folder is too\n/)
+})
+
+test("CLAUDE_CONFIG_DIR names the plans folder in place of ~/.claude, as Claude Code's own does", { options: ON }, async ($, on) => {
+  const CFG = '/cfg/cc/plans'
+  const { clock } = floor(on, result(null, CFG + '/p.md'), { HOME, CLAUDE_CONFIG_DIR: '/cfg/cc/' })
+  const read = files(on, { [CFG]: CFG, [CFG + '/p.md']: CFG + '/p.md' }, { [CFG + '/p.md']: PLAN })
+  const judged = judge(on, clock)
+  await exitPlan($)
+  expect(read).toEqual([CFG + '/p.md'])
+  expect(judged.length).toBe(1)
+})
+
+test('with CLAUDE_CONFIG_DIR set, a file in ~/.claude/plans is not read', { options: ON }, async ($, on) => {
+  const { clock } = floor(on, result(null, PLANS + '/p.md'), { HOME, CLAUDE_CONFIG_DIR: '/cfg/cc' })
+  const read = files(on, { '/cfg/cc/plans': '/cfg/cc/plans', [PLANS]: PLANS, [PLANS + '/p.md']: PLANS + '/p.md' }, { [PLANS + '/p.md']: PLAN })
+  const judged = judge(on, clock)
+  await exitPlan($)
+  expect([read, judged]).toEqual([[], []])
+  expect(await modpack($)).toMatch(/fell back: a plan went unreviewed: its file is not a \.md file in \/cfg\/cc\/plans\n/)
 })
 
 test('a result with no plan is not judged, and says so in /modpack', { options: ON }, async ($, on) => {

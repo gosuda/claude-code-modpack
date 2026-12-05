@@ -2,7 +2,7 @@ import type { EngineInterface, On } from 'claude-code'
 import { review } from '../core/judge'
 import type { Enabled, FeatureContext } from '../core/install'
 import { oneLine } from '../core/receipts'
-import { holdMs } from './edit-scorecard.lib'
+import { configFolder, holdMs } from './edit-scorecard.lib'
 import { scoreOne } from './edit-scorecard'
 import { isPlanFile, planSource, PLANS_DIR } from './plan-scorecard.lib'
 
@@ -15,7 +15,9 @@ type Plan = { readonly kind: 'plan'; readonly text: string; readonly path: strin
  * the call's context; every outcome shows the person a notice row.
  *
  * The plan is the result's `plan` text, else the file its `filePath` names
- * when that is a .md file in ~/.claude/plans. The hook matches the tool by
+ * when that is a .md file in the plans folder of Claude Code's own folder
+ * (CLAUDE_CONFIG_DIR, else ~/.claude), where Claude Code keeps plans. The
+ * hook matches the tool by
  * name, so it hears a script's call too (docs/spikes.md S1). It passes the
  * call on as it came, holds it at most HOLD_MS for the review (scoreOne),
  * and never blocks on the judge's failure.
@@ -52,10 +54,12 @@ async function planOf($: EngineInterface, result: unknown): Promise<Plan> {
     case 'none':
       return source
     case 'file': {
-      const home = await $.env.get('HOME')
-      if (home === undefined || home === '') return { kind: 'none', reason: 'HOME is not set, so the plans folder is unknown' }
-      const [plans, file] = await Promise.all([realPath($, home + '/' + PLANS_DIR), realPath($, source.path)])
-      if (plans === null || file === null || !isPlanFile(file, plans)) return { kind: 'none', reason: 'its file is not a .md file in ~/' + PLANS_DIR }
+      const [configDir, home] = await Promise.all([$.env.get('CLAUDE_CONFIG_DIR'), $.env.get('HOME')])
+      const folder = configFolder(configDir, home)
+      if (folder === null) return { kind: 'none', reason: "Claude Code's folder is unknown (CLAUDE_CONFIG_DIR is not an absolute path, or HOME is not set), so its plans folder is too" }
+      const where = folder + '/' + PLANS_DIR
+      const [plans, file] = await Promise.all([realPath($, where), realPath($, source.path)])
+      if (plans === null || file === null || !isPlanFile(file, plans)) return { kind: 'none', reason: 'its file is not a .md file in ' + where }
       const text = await $.fs.read(file).catch(() => null)
       if (text === null || text.trim() === '') return { kind: 'none', reason: 'its file could not be read, or is empty' }
       return { kind: 'plan', text, path: file }
