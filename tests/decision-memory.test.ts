@@ -14,6 +14,7 @@ import {
   appendDeltas,
   applyConsolidation,
   claim,
+  clip,
   decisionId,
   deleteDecision,
   extractionInput,
@@ -199,6 +200,28 @@ test('admitDeltas: long evidence keeps its start, still a substring, and a state
   expect(long?.evidence.length).toBe(MAX_TEXT)
   expect(prompt.includes(long?.evidence ?? '-')).toBe(true)
   expect(admitDeltas(reply([{ ...CANDIDATE, evidence: 'é', statement: 's'.repeat(MAX_TEXT + 1) }]), prompt, ORIGIN).refused).toBe(1)
+})
+
+test('admitDeltas: evidence is cut by the length the stored schema counts, never inside a character, so the record still reads', () => {
+  const evidence = 'a'.repeat(MAX_TEXT - 1) + '\u{1F600} and more'
+  const [cut] = admitDeltas(reply([{ ...CANDIDATE, evidence }]), evidence, ORIGIN).deltas
+  expect(cut?.evidence).toBe('a'.repeat(MAX_TEXT - 1))
+  expect(readMemory(memoryOf({ queue: cut === undefined ? [] : [cut] })).kind).toBe('read')
+})
+
+test('property: clip keeps the longest start in whole characters within the limit', () => {
+  const rand = generator(11)
+  const chars = ['a', 'é', '한', '\u{1F600}', '\u{1D11E}']
+  const bad: string[] = []
+  for (let n = 0; n < 500; n += 1) {
+    const text = Array.from({ length: Math.floor(rand() * 40) }, () => chars[Math.floor(rand() * chars.length)] ?? 'a').join('')
+    const max = Math.floor(rand() * 45)
+    const cut = clip(text, max)
+    const last = cut.charCodeAt(cut.length - 1)
+    const whole = cut === '' || last < 0xd800 || last > 0xdbff
+    if (!text.startsWith(cut) || cut.length > max || cut.length < Math.min(text.length, max) - 1 || !whole) bad.push(JSON.stringify({ text, max, cut }))
+  }
+  expect(bad).toEqual([])
 })
 
 test('appendDeltas keeps the newest MAX_QUEUE deltas and counts the ones it drops', () => {
