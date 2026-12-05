@@ -201,6 +201,15 @@ test("a subagent's output names its type; agent globs read it; its warning goes 
   expect(rows().filter((row) => row.kind === 'model').map((row) => row.agentId)).toEqual(['a1', undefined])
 })
 
+test("the pack's own model call agent is never judged: its reply answers Decision memory or /omfg", { options: ON }, async ($, on) => {
+  const { clock } = floor(on, { [P + 'claims.md']: '---\nquestion: "Claim? (cue CLAIM)"\nrepeatMode: always\n---\nNo claims.' }, [agentInfo('c1', 'cc-modpack:model-call-1'), agentInfo('a1', 'Explore')])
+  const asked = judge(on)
+  await reply($, 'CLAIM in a model call reply', 'c1')
+  await reply($, 'CLAIM from an explorer', 'a1')
+  await clock.settle()
+  expect(asked.map((body) => body.state['output'])).toEqual(['reply (agent Explore)'])
+})
+
 test('repeat modes: once warns once; after-gap again after the gap; always on the next turn; a cleared conversation forgets', { options: ON }, async ($, on) => {
   const { clock } = floor(on, {
     [P + 'once.md']: '---\nquestion: "Once? (cue CLAIM)"\n---\nOnce.',
