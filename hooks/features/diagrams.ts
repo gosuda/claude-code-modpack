@@ -82,7 +82,7 @@ type Guarded = Extract<ToolCallInput, { readonly tool: (typeof GUARDED)[number] 
  *   nomnoml and never Mermaid. `isCheckOn` says whether Diagram check's tool
  *   is there to name; register.ts reads it from the parsed config.
  * - Render: the terminal's CodeBlock draws a closed fence as an Image whose
- *   alt is D2's text drawing or the nomnoml source, which the terminal shows
+ *   alt is d2's text drawing or the source, which the terminal shows
  *   where it cannot show pictures. Other surfaces get the reply drawn with an
  *   Svg per fence. A drawing that fails shows the source and why.
  * - Time: no answer waits for a PNG. The terminal answers with D2's text
@@ -132,7 +132,7 @@ export function installDiagrams(
     const viewport: Viewport = e.viewport ?? DEFAULT_VIEWPORT
     const { source } = e.props
     const redraw = () => $.ui.invalidate('ui.render')
-    const textKey = JSON.stringify([style.layout, style.theme, source])
+    const textKey = JSON.stringify([engine, style.layout, style.theme, source])
     const pictureKey = JSON.stringify([engine, style.layout, style.theme, viewport.columns, viewport.rows, source])
     const tree = async (drawing: TerminalDrawing | undefined) => {
       switch (drawing?.kind) {
@@ -152,14 +152,14 @@ export function installDiagrams(
     }
     const kept = pictures.kept(pictureKey)
     if (kept !== undefined) return tree(kept)
-    // The answer first: D2's text drawing when it lands in time and fits, else the source.
-    const interim = engine === 'd2' ? await settle($, texts, textKey, () => drawText($, source, style, fellBack)) : undefined
+    // The answer first: d2's text drawing when it lands in time and fits, else the source.
+    const interim = await settle($, texts, textKey, () => drawText($, engine, source, style, fellBack))
     const answer =
       interim?.kind === 'text' && !fitsWidth(interim.text, viewport)
         ? Box({ flexDirection: 'column', children: [Text({ dimColor: true, children: TOO_WIDE }), await next(e)] })
         : await tree(interim)
     // Then the picture, which a redraw brings once it lands.
-    const text = () => (engine === 'd2' ? texts.when(textKey, () => drawText($, source, style, fellBack), redraw) : Promise.resolve(null))
+    const text = () => texts.when(textKey, () => drawText($, engine, source, style, fellBack), redraw)
     pictures.take(pictureKey, () => drawForTerminal($, engine, source, style, viewport, text, fellBack), redraw)
     const landed = pictures.late(pictureKey)
     return landed === undefined || landed.kind === 'source' ? answer : tree(landed)
@@ -278,19 +278,28 @@ async function settle<V>($: EngineInterface, cache: Drawings<V>, key: string, dr
   }
 }
 
-async function drawText($: EngineInterface, source: string, style: RenderOptions, fellBack: (note: string) => void): Promise<TextDrawing> {
-  const drawn = await render($, 'd2', source, 'text', style)
-  return drawn.kind === 'text' ? { kind: 'text', text: alignWide(drawn.text.trimEnd()) } : sourceFor('d2', drawn, fellBack)
+/**
+ * d2's text drawing of the fence, or the source. A d2 fence with none shows
+ * why under its source. A nomnoml fence with none shows as written, with a
+ * receipt and no line under it: its picture needs no d2, and the picture's
+ * drawer is the one to tell a mistake in its source.
+ */
+async function drawText($: EngineInterface, engine: DrawnEngine, source: string, style: RenderOptions, fellBack: (note: string) => void): Promise<TextDrawing> {
+  const drawn = await render($, engine, source, 'text', style)
+  if (drawn.kind === 'text') return { kind: 'text', text: alignWide(drawn.text.trimEnd()) }
+  if (engine === 'd2') return sourceFor(engine, drawn, fellBack)
+  if (drawn.kind === 'unavailable') fellBack('nomnoml text drawing unavailable: ' + drawn.reason)
+  return { kind: 'source', why: null }
 }
 
-/** The picture, sized by the SVG's own width, with D2's text drawing or the source as its alt; else the text drawing, else the source. */
+/** The picture, sized by the SVG's own width, with d2's text drawing or the source as its alt; else the text drawing, else the source. */
 async function drawForTerminal(
   $: EngineInterface,
   engine: DrawnEngine,
   source: string,
   style: RenderOptions,
   viewport: Viewport,
-  text: () => Promise<TextDrawing | null>,
+  text: () => Promise<TextDrawing>,
   fellBack: (note: string) => void,
 ): Promise<TerminalDrawing> {
   // A host call first, so the layout and raster below run after the answer of the ask that started this.

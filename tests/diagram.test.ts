@@ -122,7 +122,28 @@ test('nomnoml: render draws an SVG in-process, and a broken source is invalid', 
   for (const label of ['user', 'web', 'api', 'db', 'cache', 'store']) expect(drawn.svg).toContain('>' + label + '<')
   const broken = await render($, 'nomnoml', '[C]] -> [D]', 'svg')
   expect(broken.kind).toBe('invalid')
-  expect(await render($, 'nomnoml', NOMNOML, 'text')).toEqual({ kind: 'unavailable', reason: 'nomnoml has no text drawing' })
+  expect(calls.length).toBe(0)
+})
+
+test("nomnoml: its text drawing is d2's drawing of the D2 that the pack writes from its tree, under the flags of every d2 run", async () => {
+  const { $, calls } = fake(ran('┌───┐\n│ a │\n└───┘\n'))
+  expect(await render($, 'nomnoml', '[a] -> [<database> b]\n', 'text', { layout: 'elk', theme: 3 })).toEqual({ kind: 'text', text: '┌───┐\n│ a │\n└───┘\n' })
+  expect(calls.length).toBe(1)
+  expectSafeRuns(calls, 'direction: down\nn1: "a"\nn2: "b" {shape: cylinder}\nn1 -> n2\n')
+  expect(calls[0]?.argv.join(' ')).toContain('--layout elk --theme 3 --stdout-format txt')
+})
+
+test('nomnoml: a text drawing that d2 cannot make is unavailable, never an error in a source the person did not write, and a broken nomnoml source runs no d2', async () => {
+  expect(await render(fake({ reject: new Error(ENOENT) }).$, 'nomnoml', NOMNOML, 'text')).toEqual({
+    kind: 'unavailable',
+    reason: 'a nomnoml text drawing is made by d2: d2 is not on PATH: install D2 to check and draw D2 diagrams',
+  })
+  expect(await render(fake(ran('', 1, RENDER_BROKEN)).$, 'nomnoml', NOMNOML, 'text')).toEqual({
+    kind: 'unavailable',
+    reason: 'd2 could not draw the nomnoml diagram as text: unknown shape "nosuchshape"',
+  })
+  const { $, calls } = fake()
+  expect((await render($, 'nomnoml', '[C]] -> [D]', 'text')).kind).toBe('invalid')
   expect(calls.length).toBe(0)
 })
 
@@ -344,7 +365,8 @@ test('property: check and render answer random sources and random d2 output, wel
     const checked = await check($, engine, source)
     const drawn = await render($, engine, source, target, options)
     if (!wellFormed(checked) || !wellFormed(drawn)) failures.push(`seed ${seed} case ${index}: ${JSON.stringify({ engine, target, source, checked, drawn })}`)
-    if (engine === 'nomnoml' && calls.length > 0) failures.push(`seed ${seed} case ${index}: nomnoml ran d2`)
+    // nomnoml runs in this process; d2 draws only its text drawing.
+    if (engine === 'nomnoml' && calls.length > (target === 'text' ? 1 : 0)) failures.push(`seed ${seed} case ${index}: nomnoml ran d2`)
     for (const { argv } of calls) {
       if (!argv.includes('--allow-local-files=false') || !argv.includes('--bundle=false') || argv.some((arg) => arg.startsWith('--allow-private-network'))) {
         failures.push(`seed ${seed} case ${index}: unsafe d2 run ${argv.join(' ')}`)
