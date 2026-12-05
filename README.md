@@ -18,7 +18,7 @@ Claude Code Modpack (`cc-modpack`) adds 17 features to Claude Code: judge review
 - **One menu.** Each switch and its settings are `/config` rows. A value the pack cannot use is refused there, with the reason.
 - **One way out.** Every text a feature sends passes one outbound gate, which replaces the pack's keys and known key formats with a `REDACTED` marker.
 - **No borrowed identity.** A request to the judge or a provider carries the key you set, never Claude Code's credentials, and the user-agent `cc-modpack/0.1.0`.
-- **Checked.** `scripts/verify.sh` passes 569 tests in 24 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
+- **Checked.** `scripts/verify.sh` passes 582 tests in 25 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
 
 ```text
 /config      # type cc-modpack, select "Diagrams · cc-modpack", press Space, then Esc
@@ -39,6 +39,7 @@ You need:
 
 - Claude Code with plugin mods: plugins that run TypeScript hooks inside Claude Code. This build was checked on Claude Code 2.1.337 ([docs/spikes.md](docs/spikes.md)).
 - Optional: `d2` on your PATH, for Diagrams to draw D2. It was checked with d2 0.10.1. nomnoml needs nothing.
+- Optional: fontconfig (`fc-list` on your PATH), for a picture to find your system's font for a label in another script than Latin, Greek, Cyrillic or Korean, or with a symbol or an emoji. Without it, the pack looks where macOS, Windows and Noto keep their fonts.
 - Optional: `git`, for `/prio-review`.
 - Optional: API keys, for the judge and for external models only (see [Keys](#keys)). Every other feature runs without a key.
 
@@ -341,6 +342,10 @@ Diagrams asks Claude to draw each new diagram with D2 or nomnoml, never Mermaid,
 
 D2's text drawing gives every character one cell, but a terminal gives a Korean, Japanese or Chinese character, or an emoji, two. The pack takes that many cells of padding out of each label's row, so the boxes stay in line. A label with too little padding around it leaves its row a little off.
 
+A picture is drawn with the bundled Noto Sans, which holds Latin, Greek and Cyrillic, and no arrow or check mark. For a label with anything else (another script, a symbol, an emoji), the pack takes fonts from your system: ones that fontconfig (`fc-list`) says hold the label's characters, or else ones at the paths where macOS, Windows or a Linux distribution keeps a font for that script, for symbols or for emoji. Where your system has none, Hangul, kana and the Han characters that Korean uses are drawn with the bundled Noto Sans KR, and anything else shows as empty boxes. `fc-list` gets only the code points of the label's characters. The pack reads at most eight font files for a picture, each of at most 32 MiB.
+
+resvg 2.6.2 sets three limits on those fonts. It draws no colour font, so an emoji shows only where your system has an outline emoji font, such as DejaVu Sans or Noto Emoji. A label in a script that joins letters into new shapes, such as Devanagari or Bengali, can show boxes: resvg drops a fallback font that shapes the label into a different number of glyphs. And a character that no font holds can leave the characters after it in its label as boxes too.
+
 A Mermaid fence shows as a one-line notice, and Claude is asked once to redraw it. Claude still reads, quotes and edits an existing Mermaid file when you ask, and you see the notice in place of each Mermaid diagram. A fence that quotes a Mermaid diagram from a `.mmd`, `.mermaid` or Markdown file that Claude read in the same turn gets no redraw request. An edited copy gets one. With the Mermaid policy set to block, the default, a Write or Edit that adds a Mermaid fence or writes a `.mmd` or `.mermaid` file is refused, except under the exempt paths. So an edit of a `.mmd` file needs an exempt path or the steer policy.
 
 Diagrams hooks Read while it is on, to see each Mermaid source Claude reads. With the Mermaid policy set to block it also hooks Write, Edit and SendUserFile, and Diagram check hooks Write and Edit while `Diagram check · check written files` is on. Each hooked tool loses what a hooked tool loses (see [Loop guard](#loop-guard)).
@@ -396,6 +401,7 @@ Each check below needs something this build did not have. [docs/spikes.md](docs/
 - Real keys. Every judge and provider path ran against local stand-ins. A live run needs a TypeSafe key, an OpenRouter key, and a key for each of MiniMax, Moonshot, Z.ai and DeepSeek.
 - Desktop and VS Code. Diagrams drawn as SVG in replies and the Mermaid notice passed only the plugin test kit. They need a desktop session and a VS Code session. The `SendUserFile` guard passed only the kit too, because no session run here offered that tool.
 - Pictures in a real terminal. No one has looked at a diagram drawn as a picture in kitty, Ghostty or iTerm2. That needs a person at such a terminal.
+- Fonts inside Claude Code. The font finder ran outside Claude Code, in Bun on Ubuntu, with real fontconfig, real font files and the vendored resvg: Korean, Japanese, Chinese, Thai, Hebrew and Arabic labels, arrows and check marks drew. Inside Claude Code, `fc-list` and a font read in ranges passed only fakes. No one has checked the font paths for macOS and Windows.
 
 ## Development
 
@@ -409,7 +415,7 @@ scripts/verify.sh
 
 `scripts/verify.sh` is the gate. It needs `claude`, `bun`, `sha256sum` and a `grep` with `-P` (GNU grep), and it fetches TypeScript 5.9.3 through `bunx`. It was run on Linux only. A fresh clone also needs `tmux`: `.claude-plugin/types/` is not in git, and only an interactive `claude --plugin-dir` load lays those types, so the script starts one in a private tmux server. Each `claude` run gets a throwaway config folder, so the script never reads or writes your own settings.
 
-It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 569 tests in 24 files.
+It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 582 tests in 25 files.
 
 To try your working copy, start `claude --plugin-dir <path to your clone>`. It loads the pack from disk for that session. An interactive load also lays Claude Code's plugin types in `.claude-plugin/types/`, which `tsc` needs.
 

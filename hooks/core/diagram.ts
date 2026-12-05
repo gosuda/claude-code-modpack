@@ -2,6 +2,7 @@ import type { EngineInterface, ProcessRunResult } from 'claude-code'
 import { parse, ParseError, renderSvg, type Part } from '../vendor/nomnoml/nomnoml.mjs'
 import { initWasm, Resvg } from '../vendor/resvg/index.mjs'
 import * as v from '../vendor/valibot/index.mjs'
+import { findFonts, fontMemory, type FontHost } from './fonts'
 import { oneLine } from './receipts'
 
 // Checks and draws D2 and nomnoml diagrams for Diagrams and Diagram check.
@@ -20,6 +21,9 @@ import { oneLine } from './receipts'
 // - A source over 65,536 characters is refused, and so is an SVG or text
 //   drawing over 131,072 characters (the Svg element's limit).
 // - A PNG is at most 4096 px a side and 2 MiB (the Image element's limits).
+// - A PNG's labels in a script the bundled Noto Sans lacks are drawn with a
+//   font of the system's or the bundled Noto Sans KR (fonts.ts). Only the
+//   code points of the drawing's characters reach fontconfig.
 
 declare global {
   // Both are in the hook environment (docs/spikes.md S12); the es2023 lib lacks them.
@@ -35,13 +39,13 @@ declare global {
 export type Host = {
   readonly process: Pick<EngineInterface['process'], 'run'>
   readonly wasm: Pick<EngineInterface['wasm'], 'compile'>
-  readonly fs: { readonly read: (path: string, options: { readonly as: 'bytes' }) => Promise<{ readonly base64: string }> }
+  readonly fs: FontHost['fs']
   readonly plugin: Pick<EngineInterface['plugin'], 'root'>
 }
 
 export type Engine = 'd2' | 'nomnoml'
 
-/** svg: the SVG document. png: a picture drawn from it with the bundled font. text: D2's text drawing; nomnoml has none. */
+/** svg: the SVG document. png: a picture drawn from it with the bundled Noto Sans and, for other scripts, the fonts of fonts.ts. text: D2's text drawing; nomnoml has none. */
 export type Target = 'svg' | 'png' | 'text'
 
 /** A finding at a 1-based line and column of the source. */
@@ -312,6 +316,8 @@ type Rasterizer = { readonly kind: 'ready'; readonly font: Uint8Array } | Unavai
 let rasterizer: Promise<Rasterizer> | undefined
 // The drawn PNGs, oldest first.
 const pngs = new Map<string, RenderResult>()
+// What the load remembers of the fonts for the scripts the bundled one lacks.
+const fontsFound = fontMemory()
 
 function loadRasterizer($: Host): Promise<Rasterizer> {
   rasterizer ??= (async (): Promise<Rasterizer> => {
@@ -342,9 +348,10 @@ async function drawPng($: Host, engine: Engine, source: string, style: D2Style, 
   if (ready.kind === 'unavailable') return ready
   const vector = await drawSvg($, engine, source, style)
   if (vector.kind !== 'svg') return vector
+  const fonts = [ready.font, ...(await findFonts($, fontsFound, vector.svg))]
   let drawn: RenderResult
   try {
-    drawn = rasterize(vector.svg, ready.font, width)
+    drawn = rasterize(vector.svg, fonts, width)
   } catch (error) {
     // Past a fault inside the module its state is unknown, and initWasm runs once per load.
     rasterizer = Promise.resolve(unavailable('the PNG drawer stopped after a fault; it comes back when the pack reloads'))
@@ -362,7 +369,7 @@ async function drawPng($: Host, engine: Engine, source: string, style: D2Style, 
  * Draws the SVG at `width` pixels wide, or narrower to stay 4096 px tall.
  * A refusal by resvg's parser is unavailable; any other throw is a fault.
  */
-function rasterize(svg: string, font: Uint8Array, width: number): RenderResult {
+function rasterize(svg: string, fonts: readonly Uint8Array[], width: number): RenderResult {
   const size = readSize(svg)
   if (size.kind === 'unavailable') return size
   const { w, h } = size
@@ -371,7 +378,7 @@ function rasterize(svg: string, font: Uint8Array, width: number): RenderResult {
   if ((tall ? (PNG_MAX_SIDE * w) / h : (width * h) / w) < 1) return unavailable('the drawing is too thin to draw as a picture')
   let resvg: InstanceType<typeof Resvg>
   try {
-    resvg = new Resvg(svg, { font: { fontBuffers: [font], defaultFontFamily: 'Noto Sans', sansSerifFamily: 'Noto Sans' }, fitTo, background: 'white' })
+    resvg = new Resvg(svg, { font: { fontBuffers: [...fonts], defaultFontFamily: 'Noto Sans', sansSerifFamily: 'Noto Sans' }, fitTo, background: 'white' })
   } catch (error) {
     return unavailable(`resvg could not read the SVG: ${oneLine(error)}`)
   }
