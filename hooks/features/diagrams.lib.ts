@@ -325,7 +325,21 @@ export function pictureBox(size: Size, columns: number, viewport: Viewport): Box
 
 // The steer
 
-/** The system prompt section, the same text for every request of a load. */
+/** The width nudge of the steer, which the tests read: a guide, not a limit, and nothing enforces it. */
+export const NARROW =
+  'Prefer a narrow diagram: it is drawn in a column that can be 80 characters wide, and a terminal that shows no pictures draws D2 as text, or shows the source when that text is wider than the column. As a guide, lay it out top to bottom, with about three shapes side by side and labels of about 20 characters. A diagram that reads better wide may be wide.'
+
+/**
+ * The system prompt section, the same text for every request of a load.
+ *
+ * It nudges toward a narrow diagram in fixed words. No pane size and no surface
+ * enters the text: a section whose bytes changed with the pane would miss the
+ * prompt cache at each resize. The guide's numbers are for the 76 columns that room()
+ * leaves of an 80-column pane, measured on d2 0.10.1's text drawing: three
+ * shapes side by side with 20-character labels take 69 columns and four with
+ * 16-character labels 77, while `direction: right` takes 70 for a chain of
+ * three labelled shapes and 99 for four.
+ */
 export function steerText(engine: DrawnEngine, policy: 'block' | 'steer', isCheckOn: boolean): string {
   const refused = policy === 'block' ? ', and outside the paths the user exempts, a file write that adds a Mermaid diagram or writes a .mmd or .mermaid file is refused' : ''
   return [
@@ -337,9 +351,10 @@ export function steerText(engine: DrawnEngine, policy: 'block' | 'steer', isChec
     'Use `' + engine + '` when either fits. Draw every new diagram this way, never in Mermaid: Mermaid is not drawn here' + refused + '.',
     'When the user asks you to read, quote or edit an existing Mermaid file, do it: the interface shows a notice in place of each Mermaid diagram.',
     '',
-    'Make each diagram easy to read: set a direction, group related nodes in containers, label each edge with what it carries, and keep to about 20 nodes. Split a bigger picture into several diagrams.',
-    '- D2: `direction: right`, `a -> b: label`, a container as `name: { ... }`, a sequence diagram as `shape: sequence-diagram`.',
-    '- nomnoml: `#direction: right`, `[a] -> [b]`, a class as `[Name|field: Type|method()]`, a nested diagram as `[api|[cache] -> [store]]`.',
+    'Make each diagram easy to read: group related nodes in containers, label each edge with what it carries, and keep to about 20 nodes. Split a bigger picture into several diagrams.',
+    NARROW,
+    '- D2: `direction: down`, `a -> b: label`, a container as `name: { ... }`, a sequence diagram as `shape: sequence-diagram`.',
+    '- nomnoml: `#direction: down`, `[a] -> [b]`, a class as `[Name|field: Type|method()]`, a nested diagram as `[api|[cache] -> [store]]`.',
     ...(isCheckOn ? ['', 'Before you write a diagram, run the check_diagram tool on its source and fix every error it reports.'] : []),
   ].join('\n')
 }
