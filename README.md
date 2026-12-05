@@ -338,7 +338,7 @@ Results are masked as each tool returns them, so a Code Mode script gets the nam
 
 ### Diagrams
 
-Diagrams asks Claude to draw each new diagram with D2 or nomnoml, never Mermaid, and draws each closed `d2` or `nomnoml` fence in place. The terminal shows a picture where it can show pictures (kitty, Ghostty, or iTerm2 3.5 and later under fullscreen rendering), else D2's text drawing, else the source. A diagram whose text drawing is wider than the pane shows its source under one dim line: "Too wide to draw here." The desktop app, VS Code and the mobile apps draw an SVG. D2 needs the `d2` command on your PATH; nomnoml needs nothing.
+Diagrams asks Claude to draw each new diagram with D2 or nomnoml, never Mermaid, and draws each closed `d2` or `nomnoml` fence in place. The terminal shows a picture where it can show pictures (kitty, Ghostty, or iTerm2 3.5 and later under fullscreen rendering), else D2's text drawing, else the source. A diagram whose text drawing is wider than the pane shows its source under one dim line: "Too wide to draw here." So the system prompt section nudges Claude toward a narrow diagram: top to bottom, about three shapes side by side, and labels of about 20 characters. It is a guide, not a limit: Claude may still draw a wide diagram. The section is the same text for the whole session, whatever the size of the pane. The desktop app, VS Code and the mobile apps draw an SVG. D2 needs the `d2` command on your PATH; nomnoml needs nothing.
 
 D2's text drawing gives every character one cell, but a terminal gives a Korean, Japanese or Chinese character, or an emoji, two. The pack takes that many cells of padding out of each label's row, so the boxes stay in line. A label with too little padding around it leaves its row a little off.
 
