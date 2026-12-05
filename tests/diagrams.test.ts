@@ -14,6 +14,7 @@ import {
   pictureBox,
   pictureColumns,
   fitsWidth,
+  NARROW,
   READ_KEPT,
   scanFences,
   splitReply,
@@ -232,13 +233,17 @@ test('the steer asks for D2 or nomnoml for every new diagram, never Mermaid, and
   ])
 })
 
-test('the steer names the default engine, holds no Mermaid fence, and names check_diagram only with Diagram check on', () => {
+test('the steer names the default engine, nudges toward a narrow diagram drawn top to bottom, holds no Mermaid fence, and names check_diagram only with Diagram check on', () => {
   for (const engine of ['d2', 'nomnoml'] as const) {
     for (const policy of ['block', 'steer'] as const) {
       for (const isCheckOn of [true, false]) {
         const text = steerText(engine, policy, isCheckOn)
         expect(text).toContain('Use `' + engine + '` when either fits.')
         expect(text).toContain(READ_QUOTE_EDIT)
+        expect(text.split('\n')).toContain(NARROW)
+        expect(text).toContain('- D2: `direction: down`')
+        expect(text).toContain('- nomnoml: `#direction: down`')
+        expect(text).not.toContain('direction: right')
         expect(text.includes('check_diagram')).toBe(isCheckOn)
         expect(text.includes('is refused')).toBe(policy === 'block')
         expect(countMermaid(text)).toBe(0)
