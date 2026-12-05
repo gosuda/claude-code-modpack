@@ -14,6 +14,7 @@ import {
   appendDeltas,
   applyConsolidation,
   claim,
+  clip,
   decisionId,
   deleteDecision,
   extractionInput,
@@ -199,6 +200,28 @@ test('admitDeltas: long evidence keeps its start, still a substring, and a state
   expect(long?.evidence.length).toBe(MAX_TEXT)
   expect(prompt.includes(long?.evidence ?? '-')).toBe(true)
   expect(admitDeltas(reply([{ ...CANDIDATE, evidence: 'é', statement: 's'.repeat(MAX_TEXT + 1) }]), prompt, ORIGIN).refused).toBe(1)
+})
+
+test('admitDeltas: evidence is cut by the length the stored schema counts, never inside a character, so the record still reads', () => {
+  const evidence = 'a'.repeat(MAX_TEXT - 1) + '\u{1F600} and more'
+  const [cut] = admitDeltas(reply([{ ...CANDIDATE, evidence }]), evidence, ORIGIN).deltas
+  expect(cut?.evidence).toBe('a'.repeat(MAX_TEXT - 1))
+  expect(readMemory(memoryOf({ queue: cut === undefined ? [] : [cut] })).kind).toBe('read')
+})
+
+test('property: clip keeps the longest start in whole characters within the limit', () => {
+  const rand = generator(11)
+  const chars = ['a', 'é', '한', '\u{1F600}', '\u{1D11E}']
+  const bad: string[] = []
+  for (let n = 0; n < 500; n += 1) {
+    const text = Array.from({ length: Math.floor(rand() * 40) }, () => chars[Math.floor(rand() * chars.length)] ?? 'a').join('')
+    const max = Math.floor(rand() * 45)
+    const cut = clip(text, max)
+    const last = cut.charCodeAt(cut.length - 1)
+    const whole = cut === '' || last < 0xd800 || last > 0xdbff
+    if (!text.startsWith(cut) || cut.length > max || cut.length < Math.min(text.length, max) - 1 || !whole) bad.push(JSON.stringify({ text, max, cut }))
+  }
+  expect(bad).toEqual([])
 })
 
 test('appendDeltas keeps the newest MAX_QUEUE deltas and counts the ones it drops', () => {
@@ -572,6 +595,38 @@ test('past four prompts in line one is skipped with a receipt, and the line drai
   await submit($, 'prompt number 7 is long enough')
   await at.clock.settle()
   expect(at.asked.length).toBe(5)
+})
+
+test('a prompt queued behind a slow extraction keeps the referents it entered with', { options: ON }, async ($, on) => {
+  let open = (): void => {}
+  const gate = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  const transcript: SessionMessage[] = [
+    { role: 'user', text: 'Which store?', toolUses: [] },
+    { role: 'assistant', text: 'SQLite or Postgres?', toolUses: [] },
+  ]
+  const at = floor(
+    on,
+    async () => {
+      await gate
+      return answered(reply([]))
+    },
+    { [KEY]: memoryOf({ consolidatedAt: T0 }) },
+    transcript,
+  )
+  await start($)
+  await submit($, 'For the cache, use SQLite, not Postgres.')
+  transcript.push({ role: 'user', text: 'For the cache, use SQLite, not Postgres.', toolUses: [] }, { role: 'assistant', text: 'Done. Should every service share it?', toolUses: [] })
+  await submit($, 'Yes, go with that for all of them')
+  transcript.push({ role: 'user', text: 'Yes, go with that for all of them', toolUses: [] }, { role: 'assistant', text: 'Light or dark UI theme?', toolUses: [] })
+  await at.clock.settle()
+  open()
+  await at.clock.settle()
+  const second = at.asked[1]?.prompt ?? ''
+  expect(at.asked.length).toBe(2)
+  expect(second).toContain('Done. Should every service share it?')
+  expect(second).not.toContain('Light or dark UI theme?')
 })
 
 const KEPT = memoryOf({ decisions: [decision('The local cache uses SQLite, not Postgres.', 'architecture', 'store')], consolidatedAt: T0 })

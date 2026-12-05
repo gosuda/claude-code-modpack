@@ -166,12 +166,23 @@ export function worthReading(text: string, minLength: number): boolean {
 /** One transcript row, its text already through the outbound gate. */
 export type Row = { readonly role: 'user' | 'assistant'; readonly text: string }
 
+/**
+ * The longest start of the text, in whole characters, at most `max` UTF-16
+ * code units long: the length Valibot's maxLength counts, so a clipped text
+ * fits the stored schema and never ends in half a surrogate pair.
+ */
+export function clip(text: string, max: number): string {
+  if (text.length <= max) return text
+  const last = text.charCodeAt(max - 1)
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max)
+}
+
 function cleanContext(text: string, max: number): string | null {
   const cleaned = text
     .replace(/(\x60\x60\x60|~~~)[\s\S]*?\1/g, '[code omitted]')
     .replace(/\s+/g, ' ')
     .trim()
-  return cleaned === '' ? null : cleaned.slice(0, max)
+  return cleaned === '' ? null : clip(cleaned, max)
 }
 
 /**
@@ -306,7 +317,8 @@ export type Origin = { readonly session: string; readonly at: number; readonly n
 /**
  * The deltas of an extraction reply that are well formed and whose evidence
  * is an exact substring of the prompt the model saw (omp's admission gate).
- * Evidence longer than MAX_TEXT keeps its start, which is still a substring.
+ * Evidence longer than MAX_TEXT UTF-16 code units, the length the stored
+ * schema counts, keeps its start in whole characters, still a substring.
  * A reply that is not {"deltas": [...]} admits nothing and counts as one refusal.
  */
 export function admitDeltas(reply: string, prompt: string, origin: Origin): Admitted {
@@ -328,7 +340,7 @@ export function admitDeltas(reply: string, prompt: string, origin: Origin): Admi
       rejectedAlternative: rejectedAlternative === undefined || rejectedAlternative === '' ? null : rejectedAlternative,
       rationale: rationale === undefined || rationale === '' ? null : rationale,
       source,
-      evidence: Array.from(evidence).slice(0, MAX_TEXT).join(''),
+      evidence: clip(evidence, MAX_TEXT),
       friction,
       session: origin.session.slice(0, MAX_SESSION),
       at: origin.at,

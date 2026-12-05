@@ -206,8 +206,10 @@ function observe($: EngineInterface, load: Load, prompt: string): void {
     return
   }
   load.waiting += 1
+  // The referents are read as the prompt enters, so a prompt queued behind a slow extraction never takes later turns as its context.
+  const context = contextRows($, load.outbound)
   const work = load.line
-    .then(() => extract($, load, prompt))
+    .then(() => extract($, load, prompt, context))
     .finally(() => {
       load.waiting -= 1
     })
@@ -220,15 +222,16 @@ function observe($: EngineInterface, load: Load, prompt: string): void {
 
 /**
  * Sends the prompt through the outbound gate to the extraction model, with
- * the last words before it as referents, and queues the deltas it admits:
+ * the last words before it, read as it entered, as referents, and queues the
+ * deltas it admits:
  * each one's evidence must be an exact substring of the prompt the model saw.
  * It never rejects.
  */
-async function extract($: EngineInterface, load: Load, prompt: string): Promise<void> {
+async function extract($: EngineInterface, load: Load, prompt: string, context: Promise<readonly Row[]>): Promise<void> {
   if (load.halted !== null) return
   try {
     const sent = load.outbound.redact(prompt)
-    const [root, session, rows] = await Promise.all([$.session.root(), $.session.id(), contextRows($, load.outbound)])
+    const [root, session, rows] = await Promise.all([$.session.root(), $.session.id(), context])
     const reply = await complete($, load, {
       model: load.settings.extractModel,
       system: EXTRACT_SYSTEM,

@@ -133,7 +133,13 @@ function randomBody(r: Random): { readonly body: Record<string, unknown>; readon
         return text()
       case 2:
         toolUses += 1
-        return { type: 'tool_use', id: 'toolu_' + (n += 1), name: 'Read', input: { file_path: '/tmp/a' }, caller: { type: 'direct' } }
+        return {
+          type: 'tool_use',
+          id: 'toolu_' + (n += 1),
+          name: 'Bash',
+          input: { command: randomText(r, n), edits: [{ new_string: randomText(r, n), replace_all: false, count: 2, note: null }] },
+          caller: { type: 'direct' },
+        }
       case 3:
         return { type: 'tool_result', tool_use_id: 'toolu_' + n, content: r.chance(0.5) ? randomText(r, (n += 1)) : resultParts(), ...(r.chance(0.3) ? { is_error: true } : {}) }
       case 4:
@@ -518,6 +524,32 @@ test('complete sends one redacted Messages call and resolves the text, the model
     max_tokens: 32_000,
     system: 'Answer in one line.',
     messages: [{ role: 'user', content: 'Is ⟦SECRET:DEEPSEEK_KEY:REDACTED⟧ or ⟦SECRET:AWS_ACCESS_KEY:REDACTED⟧ safe?' }],
+  })
+})
+
+test("a tool call's input passes the outbound gate at every depth, and its other values stay", () => {
+  const input = { command: 'echo ' + AWS_KEY, edits: [{ new_string: 'key=' + KEYS.deepseek_key, replace_all: false, count: 2, note: null }] }
+  const body = {
+    model: 'route-mark',
+    max_tokens: 100,
+    messages: [
+      { role: 'user', content: 'go' },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: 'run it', signature: 's' }, { type: 'tool_use', id: 'toolu_1', name: 'Bash', input }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'done' }] },
+    ],
+  }
+  const messages = sent(routerWith({}).rewrite(engineRequest('/v1/messages', body), 'minimax')).body['messages']
+  expect(Array.isArray(messages) ? messages[1] : null).toEqual({
+    role: 'assistant',
+    content: [
+      { type: 'thinking', thinking: 'run it', signature: 's' },
+      {
+        type: 'tool_use',
+        id: 'toolu_1',
+        name: 'Bash',
+        input: { command: 'echo ⟦SECRET:AWS_ACCESS_KEY:REDACTED⟧', edits: [{ new_string: 'key=⟦SECRET:DEEPSEEK_KEY:REDACTED⟧', replace_all: false, count: 2, note: null }] },
+      },
+    ],
   })
 })
 
