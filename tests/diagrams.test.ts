@@ -2,12 +2,15 @@ import type { On, RenderElement } from 'claude-code'
 import { expect, mock, test, type Engine, type MockClock } from 'claude-code/testing'
 import {
   addsMermaid,
+  alignWide,
+  cells,
   countMermaid,
   Drawings,
   editedText,
   exemptRoot,
   hasUnquotedMermaid,
   isInside,
+  isWide,
   keepRead,
   lexicalJoin,
   mermaidRead,
@@ -212,6 +215,75 @@ test('paths: an exempt path resolves by its root, a join folds "." and ".." by s
   expect(isInside('/a/b', '/a/b/')).toBe(true)
   expect(isInside('/a/bc', '/a/b')).toBe(false)
   expect(isInside('/anything', '/')).toBe(true)
+})
+
+// d2 0.10.1's text drawings of Korean labels, as d2 wrote them: every character has one cell.
+const WIDE_RIGHT = [
+  '┌──────────┐                 ┌───────────┐',
+  '│   사용자    │───────요청───────▶│  API 서버   │',
+  '│          │                 │           │',
+  '└──────────┘                 └───────────┘',
+].join('\n')
+const WIDE_RIGHT_ALIGNED = [
+  '┌──────────┐                 ┌───────────┐',
+  '│  사용자  │──────요청──────▶│ API 서버  │',
+  '│          │                 │           │',
+  '└──────────┘                 └───────────┘',
+].join('\n')
+const WIDE_DOWN = [
+  ' ┌──────────┐',
+  ' │   사용자    │',
+  ' │          │',
+  ' └──────────┘',
+  '      │      ',
+  '     요청      ',
+  '      │      ',
+  '      ▼      ',
+  '┌───────────┐',
+  '│  API 서버   │',
+  '│           │',
+  '└───────────┘',
+].join('\n')
+const WIDE_DOWN_ALIGNED = [
+  ' ┌──────────┐',
+  ' │  사용자  │',
+  ' │          │',
+  ' └──────────┘',
+  '      │      ',
+  '    요청     ',
+  '      │      ',
+  '      ▼      ',
+  '┌───────────┐',
+  '│ API 서버  │',
+  '│           │',
+  '└───────────┘',
+].join('\n')
+
+test('a wide character takes two cells: Hangul, kana, CJK, fullwidth forms and emoji, but no box-drawing character, and a text drawing fits by its cells', () => {
+  for (const char of ['한', 'あ', 'ア', '漢', 'Ａ', '、', '😀']) expect([char, isWide(char)]).toEqual([char, true])
+  for (const char of ['a', ' ', 'é', '─', '│', '▶', 'ｱ']) expect([char, isWide(char)]).toEqual([char, false])
+  expect(cells('│ API 서버 │')).toBe(12)
+  // 12 cells in 10 characters: the viewport keeps 4 columns for the reply's indent.
+  expect(fitsWidth('│ API 서버 │', { columns: 16, rows: 10 })).toBe(true)
+  expect(fitsWidth('│ API 서버 │', { columns: 15, rows: 10 })).toBe(false)
+})
+
+test("alignWide puts the wide labels of D2's text drawing back on the grid: each row takes the cells D2 gave it, and a drawing with no wide label is kept", () => {
+  for (const [raw, aligned] of [[WIDE_RIGHT, WIDE_RIGHT_ALIGNED], [WIDE_DOWN, WIDE_DOWN_ALIGNED]] as const) {
+    expect(alignWide(raw)).toBe(aligned)
+    expect(aligned.split('\n').map(cells)).toEqual(raw.split('\n').map((row) => [...row].length))
+  }
+  const plain = '┌─────┐     ┌─────┐\n│ web │────▶│ api │\n└─────┘     └─────┘'
+  expect(alignWide(plain)).toBe(plain)
+})
+
+test('alignWide takes padding from further right when a label has none beside it, keeps a cell between two labels, and leaves a row with no padding', () => {
+  // The corner hugs the label, so the cells go from the padding before the next edge.
+  expect(alignWide('┌한글┘  │')).toBe('┌한글┘│')
+  expect(alignWide(' 한글   한글 ')).toBe('한글 한글')
+  // Two labels wider than their row: d2 0.10.1 wrote this row for two edges 13 cells apart.
+  expect(alignWide(' 읽기/쓰기 요청     읽기/쓰기 요청 ')).toBe('읽기/쓰기 요청 읽기/쓰기 요청')
+  expect(alignWide('│한글│')).toBe('│한글│')
 })
 
 const READ_QUOTE_EDIT = 'When the user asks you to read, quote or edit an existing Mermaid file, do it: the interface shows a notice in place of each Mermaid diagram.'
@@ -484,6 +556,16 @@ test('terminal: a text drawing wider than the viewport gives way to the source u
   expect(await ui.drawn()).toMatchObject({ type: 'Box', children: [{ type: 'Text', props: { dimColor: true }, children: [TOO_WIDE] }, {}] })
   await redrawn(1)
   expect((await ui.find({ type: 'Image' }))?.props['alt']).toBe(TOO_WIDE + '\n' + D2)
+})
+
+test("terminal: D2's text drawing has its wide labels back on the grid, as the answer and as the alt", { options: ON }, async ($, on) => {
+  world(on, { svg: SVG, txt: WIDE_RIGHT + '\n' })
+  const redrawn = redraws(on)
+  mock.clock(on)
+  const ui = await codeBlock($, 'd2', D2)
+  expect(await ui.drawn()).toMatchObject({ type: 'Text', children: [WIDE_RIGHT_ALIGNED] })
+  await redrawn(1)
+  expect((await ui.find({ type: 'Image' }))?.props['alt']).toBe(WIDE_RIGHT_ALIGNED)
 })
 
 test("terminal: an SVG past the cap leaves D2's text drawing, with a receipt", { options: ON }, async ($, on) => {
