@@ -506,18 +506,36 @@ test('terminal: the D2 layout and theme settings reach every d2 run', { options:
   for (const argv of argvs) expect([argv.includes('--layout elk'), argv.includes('--theme 3')]).toEqual([true, true])
 })
 
-test('terminal: a nomnoml fence draws in-process, its source as the alt', { options: ON }, async ($, on) => {
+test("terminal: a nomnoml fence draws its picture in-process, with d2's text drawing of it as the answer and as the alt", { options: ON }, async ($, on) => {
   const { runs } = world(on, { svg: SVG, txt: TXT })
   const redrawn = redraws(on)
   mock.clock(on)
   const asked = beneath(on)
   const ui = await codeBlock($, 'nomnoml', NOMNOML)
-  // The source answers; the picture follows with one redraw.
-  expect(asked).toEqual([NOMNOML])
+  // The text drawing answers; the picture follows with one redraw.
+  expect(asked).toEqual([])
+  expect(await ui.drawn()).toMatchObject({ type: 'Text', children: [TXT.trimEnd()] })
   await redrawn(1)
   const image = await ui.find({ type: 'Image' })
-  expect(image?.props['alt']).toBe(NOMNOML)
-  expect(runs).toEqual([])
+  expect(image?.props['alt']).toBe(TXT.trimEnd())
+  // d2 ran once, for the text: nomnoml drew the SVG itself.
+  expect(runs).toEqual(['txt'])
+})
+
+test('terminal: without d2 a nomnoml fence shows as written, with its picture, a receipt and no line under the source', { options: ON }, async ($, on) => {
+  const enoent = new Error('cc-modpack: $.process.run(d2) failed to start: ENOENT: Executable not found in $PATH: "d2"')
+  world(on, { svg: enoent, txt: enoent })
+  mock.clock(on)
+  mock.env(on, {})
+  on('settings.read', () => ({ value: {} }))
+  const asked = beneath(on)
+  const redrawn = redraws(on)
+  const ui = await codeBlock($, 'nomnoml', NOMNOML)
+  expect(asked).toEqual([NOMNOML])
+  expect(await ui.find({ type: 'Text', text: /could not draw/ })).toBe(undefined)
+  await redrawn(1)
+  expect((await ui.find({ type: 'Image' }))?.props['alt']).toBe(NOMNOML)
+  expect(await modpack($)).toMatch(/Diagrams +on, fell back: nomnoml text drawing unavailable: a nomnoml text drawing is made by d2: d2 is not on PATH/)
 })
 
 test('terminal: no answer waits for the picture: past the deadline the source shows, then the text drawing, then the picture', { options: ON }, async ($, on) => {

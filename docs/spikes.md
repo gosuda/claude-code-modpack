@@ -349,6 +349,12 @@ Runs: a2 `r1`–`r3` and the kit tests.
 - **Vendoring.** nomnoml 1.7.0 and graphre 0.1.3 ship only UMD builds. Each is vendored byte for byte inside a small ESM wrapper and checked by its sha256.
 - **Speed.** A 20-node graph renders through `renderSvg` in 59–70 ms cold and 23–38 ms warm.
 - **Text widths.** Without a DOM, nomnoml uses a fixed per-character width table; every label fits its box.
+- **Text drawing.** nomnoml has none, so the pack writes the parsed tree as D2 and d2 draws that as text (`hooks/core/nomnoml-d2.lib.ts`). Run outside Claude Code, with d2 0.10.1. Its text drawing sets how the D2 is written:
+  - It draws a class with a "+" before every line and lets a label of several lines run over its box, so a shape with lines of text is an `sql-table`.
+  - It draws a one-row `sql-table` with no row, so one row gets an empty second row.
+  - It draws a table inside a container over the container's name, so a container's lines of text are plain boxes.
+  - It draws a page two cells wider than its layout, over the shape beside it, and a text shape as an empty box, so a note and a label are plain boxes. A circle and an oval are boxes with a mark.
+  - A person, a cylinder, a package and a diamond draw as themselves. A dashed edge draws as a solid one.
 - **Parse errors** give a line and a column:
   - The line is where the parser gave up, which can be end of file.
   - The column is unreliable.

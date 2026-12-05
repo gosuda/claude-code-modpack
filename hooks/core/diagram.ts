@@ -1,8 +1,9 @@
 import type { EngineInterface, ProcessRunResult } from 'claude-code'
-import { parse, ParseError, renderSvg, type Part } from '../vendor/nomnoml/nomnoml.mjs'
+import { parse, ParseError, renderSvg, type Directive, type Part } from '../vendor/nomnoml/nomnoml.mjs'
 import { initWasm, Resvg } from '../vendor/resvg/index.mjs'
 import * as v from '../vendor/valibot/index.mjs'
 import { findFonts, fontMemory, type FontHost } from './fonts'
+import { nomnomlToD2 } from './nomnoml-d2.lib'
 import { oneLine } from './receipts'
 
 // Checks and draws D2 and nomnoml diagrams for Diagrams and Diagram check.
@@ -45,7 +46,7 @@ export type Host = {
 
 export type Engine = 'd2' | 'nomnoml'
 
-/** svg: the SVG document. png: a picture drawn from it with the bundled Noto Sans and, for other scripts, the fonts of fonts.ts. text: D2's text drawing; nomnoml has none. */
+/** svg: the SVG document. png: a picture drawn from it with the bundled Noto Sans and, for other scripts, the fonts of fonts.ts. text: d2's text drawing, of the D2 source or of the D2 that the pack writes from a nomnoml tree. */
 export type Target = 'svg' | 'png' | 'text'
 
 /** A finding at a 1-based line and column of the source. */
@@ -128,7 +129,7 @@ export async function render($: Host, engine: Engine, source: string, target: Ta
       case 'svg':
         return await drawSvg($, engine, source, style)
       case 'text':
-        return engine === 'd2' ? await drawD2($, source, style, 'txt') : unavailable('nomnoml has no text drawing')
+        return engine === 'd2' ? await drawD2($, source, style, 'txt') : await drawNomnomlText($, source, style)
       case 'png':
         return await drawPng($, engine, source, style, pngWidth(options.width))
       default: {
@@ -242,11 +243,15 @@ function firstLine(text: string): string {
 
 // nomnoml
 
-type Parsed = { readonly kind: 'parsed'; readonly root: Part } | { readonly kind: 'invalid'; readonly errors: readonly Diagnostic[] } | Unavailable
+type Parsed =
+  | { readonly kind: 'parsed'; readonly root: Part; readonly directives: readonly Directive[] }
+  | { readonly kind: 'invalid'; readonly errors: readonly Diagnostic[] }
+  | Unavailable
 
 function parseNomnoml(source: string): Parsed {
   try {
-    return { kind: 'parsed', root: parse(source).root }
+    const { root, directives } = parse(source)
+    return { kind: 'parsed', root, directives }
   } catch (error) {
     if (!(error instanceof ParseError)) return unavailable(`nomnoml failed: ${oneLine(error)}`)
     // The column looks 0-based where it can be read at all (docs/spikes.md S11).
@@ -293,6 +298,26 @@ function drawNomnoml(source: string): RenderResult {
   }
   const svg = renderSvg(source)
   return svg.length > MAX_DRAWING ? unavailable('the SVG is over 131,072 characters') : { kind: 'svg', svg }
+}
+
+/**
+ * nomnoml has no text drawing of its own, so the pack writes its tree as D2
+ * and d2 draws that (nomnoml-d2.lib.ts). A mistake in the nomnoml source is
+ * invalid, with nomnoml's own finding. Whatever d2 says of the D2 is about
+ * the pack's writing, at lines the person never saw, so it is unavailable.
+ */
+async function drawNomnomlText($: Host, source: string, style: D2Style): Promise<RenderResult> {
+  const parsed = parseNomnoml(source)
+  if (parsed.kind !== 'parsed') return parsed
+  const drawn = await drawD2($, nomnomlToD2(parsed.root, parsed.directives), style, 'txt')
+  switch (drawn.kind) {
+    case 'invalid':
+      return unavailable('d2 could not draw the nomnoml diagram as text: ' + (drawn.errors[0]?.message ?? 'it gave no reason'))
+    case 'unavailable':
+      return unavailable('a nomnoml text drawing is made by d2: ' + drawn.reason)
+    default:
+      return drawn
+  }
 }
 
 async function drawSvg($: Host, engine: Engine, source: string, style: D2Style): Promise<RenderResult> {
