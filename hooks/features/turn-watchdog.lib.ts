@@ -169,18 +169,28 @@ export type TurnReason = 'answer' | 'aborted' | 'refusal' | 'error'
 export type Channel = 'toast' | 'row' | 'prompt'
 
 /**
+ * Where the blocker prompt stands: none; sent, waiting to enter behind any
+ * prompt queued before it; or entered, so the main loop's next turn to end
+ * is its own.
+ */
+type Blocker = 'none' | 'sent' | 'entered'
+
+/**
  * When a review is due, and where a note goes, over the main loop's turns.
  *
  * A review is due at each `interval`-th main-loop turn that ended with an
- * answer, not counting a turn the watchdog's own prompt started, so the
- * watchdog never reviews its way into a loop. A blocker starts a turn, and a
- * cooldown follows: until that turn ends, and through the next `immuneTurns`
- * answered main-loop turns, a blocker goes as a row instead. With 0, the
- * review after the first answered turn that follows may start a turn again.
- * The blocker's own turn ends at its first end, whatever the reason, so a
- * turn after an interrupted or failed one is the person's and counts.
- * After the person interrupted a turn, a blocker goes as a row until the
- * next answered one.
+ * answer, not counting the turn the watchdog's own prompt entered, so the
+ * watchdog never reviews its way into a loop. A blocker prompt sent with
+ * wait: false enters only after any prompt queued before it has run
+ * (docs/spikes.md), so a turn that ends before it enters is the person's and
+ * counts. A cooldown follows a blocker: from the send, until the turn its
+ * prompt entered ends, and through the next `immuneTurns` answered turns, a
+ * blocker goes as a row instead. With 0, the review after the first answered
+ * turn that follows may start a turn again. The blocker's own turn ends at its
+ * first end, whatever the reason, so a turn after an interrupted or failed one
+ * is the person's and counts. A prompt that neither enters nor drops holds the
+ * cooldown for the load. After the person interrupted a turn, a blocker goes
+ * as a row until the next answered one.
  */
 export class Cadence {
   readonly #interval: number
@@ -188,7 +198,7 @@ export class Cadence {
   #counted = 0
   /** Answered main-loop turns since the blocker's own turn ended, while the cooldown holds; null when it does not. */
   #sinceBlocker: number | null = null
-  #isOwnTurnNext = false
+  #blocker: Blocker = 'none'
   #isInterrupted = false
 
   constructor(interval: number, immuneTurns: number) {
@@ -198,8 +208,11 @@ export class Cadence {
 
   /** Takes one main-loop turn's end; true when a review is due. */
   mainTurn(reason: TurnReason): boolean {
-    const isOwnTurn = this.#isOwnTurnNext
-    this.#isOwnTurnNext = false
+    const isOwnTurn = this.#blocker === 'entered'
+    if (isOwnTurn) {
+      this.#blocker = 'none'
+      this.#sinceBlocker = 0
+    }
     switch (reason) {
       case 'aborted':
         this.#isInterrupted = true
@@ -235,7 +248,7 @@ export class Cadence {
       case 'concern':
         return 'row'
       case 'blocker':
-        return this.#sinceBlocker !== null || this.#isInterrupted ? 'row' : 'prompt'
+        return this.#blocker !== 'none' || this.#sinceBlocker !== null || this.#isInterrupted ? 'row' : 'prompt'
       default: {
         const unknown: never = severity
         return unknown
@@ -243,16 +256,19 @@ export class Cadence {
     }
   }
 
-  /** A blocker prompt was sent: the turn it starts is the watchdog's own, and the cooldown begins. */
+  /** A blocker prompt was sent: the cooldown begins, and the prompt waits to enter. */
   blockerSent(): void {
-    this.#isOwnTurnNext = true
-    this.#sinceBlocker = 0
+    this.#blocker = 'sent'
+  }
+
+  /** The blocker prompt entered: the main loop's next turn to end is the watchdog's own. */
+  blockerEntered(): void {
+    this.#blocker = 'entered'
   }
 
   /** The blocker prompt never entered, so no turn of the watchdog's own comes and no cooldown holds. */
   blockerDropped(): void {
-    this.#isOwnTurnNext = false
-    this.#sinceBlocker = null
+    this.#blocker = 'none'
   }
 }
 

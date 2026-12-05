@@ -280,8 +280,9 @@ async function settle($: Host, w: Watchdog, ended: Ended): Promise<void> {
 /**
  * Sends each note by its channel (Cadence): nits as toasts, concerns as one
  * row the agent reads with its next request, blockers as one prompt. Not
- * awaited: a prompt waits for the turn this hook ends. A note that is not
- * delivered is forgotten, so a later review may raise it again.
+ * awaited: a prompt enters only after any prompt queued before it, and its
+ * own turn is marked as it enters. A note that is not delivered is
+ * forgotten, so a later review may raise it again.
  */
 function deliver($: Host, w: Watchdog, notes: readonly Note[]): void {
   const rows: Note[] = []
@@ -316,7 +317,10 @@ function deliver($: Host, w: Watchdog, notes: readonly Note[]): void {
     w.cadence.blockerSent()
     $.prompt.submit({ text: advisory(prompts), wait: false }).then(
       (entered) => {
-        if (entered.drop === undefined) return
+        if (entered.drop === undefined) {
+          w.cadence.blockerEntered()
+          return
+        }
         w.cadence.blockerDropped()
         lost(w, prompts, entered.drop)
       },

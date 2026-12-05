@@ -177,6 +177,8 @@ test('the channel table: a nit is a toast, a concern a row, a blocker a prompt o
   expect(table(cadence)).toEqual(['toast', 'row', 'prompt'])
   cadence.blockerSent()
   expect(table(cadence)).toEqual(['toast', 'row', 'row'])
+  cadence.blockerEntered()
+  expect(table(cadence)).toEqual(['toast', 'row', 'row'])
   // The blocker's own turn starts no review and does not count toward the cooldown.
   expect(cadence.mainTurn('answer')).toBe(false)
   expect(table(cadence)).toEqual(['toast', 'row', 'row'])
@@ -197,18 +199,24 @@ test('the channel table: a nit is a toast, a concern a row, a blocker a prompt o
 
 test('immune turns: at interval 1, a blocker after a blocker first starts a turn in the review after answered turn immuneTurns + 2, so each value differs', () => {
   // Turn 0 sends a blocker, turn 1 is its own, and turns 2 to 7 each end with a review that finds a blocker. R is a row, P a prompt.
+  // The person's turns queued before the prompt entered do not shorten the cooldown.
   const expected: Readonly<Record<number, string>> = { 0: 'PPPPPP', 1: 'RPPPPP', 2: 'RRPPPP', 3: 'RRRPPP', 4: 'RRRRPP', 5: 'RRRRRP' }
-  for (const [immune, channels] of Object.entries(expected)) {
-    const cadence = new Cadence(1, Number(immune))
-    expect(cadence.mainTurn('answer')).toBe(true)
-    cadence.blockerSent()
-    expect(cadence.mainTurn('answer')).toBe(false)
-    let seen = ''
-    for (let turn = 2; turn <= 7; turn += 1) {
-      expect(cadence.mainTurn('answer')).toBe(true)
-      seen += cadence.channel('blocker') === 'prompt' ? 'P' : 'R'
+  for (const queued of [0, 1, 2]) {
+    for (const [immune, channels] of Object.entries(expected)) {
+      const label = 'immune turns ' + immune + ', ' + queued + ' queued'
+      const cadence = new Cadence(1, Number(immune))
+      expect(cadence.mainTurn('answer'), label).toBe(true)
+      cadence.blockerSent()
+      for (let turn = 0; turn < queued; turn += 1) expect(cadence.mainTurn('answer'), label).toBe(true)
+      cadence.blockerEntered()
+      expect(cadence.mainTurn('answer'), label).toBe(false)
+      let seen = ''
+      for (let turn = 2; turn <= 7; turn += 1) {
+        expect(cadence.mainTurn('answer'), label).toBe(true)
+        seen += cadence.channel('blocker') === 'prompt' ? 'P' : 'R'
+      }
+      expect(seen, label).toBe(channels)
     }
-    expect(seen, 'immune turns ' + immune).toBe(channels)
   }
 })
 
@@ -216,15 +224,32 @@ test("the blocker's own turn ends at its first end, whatever the reason, so the 
   for (const ending of ['aborted', 'error', 'refusal', 'answer'] as const) {
     const cadence = new Cadence(1, 0)
     cadence.blockerSent()
+    cadence.blockerEntered()
     expect(cadence.mainTurn(ending), ending).toBe(false)
     expect(cadence.mainTurn('answer'), ending).toBe(true)
   }
 })
 
+test("a person's turn that ends before the blocker prompt enters counts, in the cooldown; the turn after the entry is the blocker's own, however it ends", () => {
+  for (const ending of ['answer', 'aborted'] as const) {
+    const cadence = new Cadence(1, 0)
+    cadence.blockerSent()
+    // The person's prompt was queued before the blocker's: its turn ends first.
+    expect(cadence.channel('blocker'), ending).toBe('row')
+    expect(cadence.mainTurn('answer'), ending).toBe(true)
+    expect(cadence.channel('blocker'), ending).toBe('row')
+    cadence.blockerEntered()
+    expect(cadence.mainTurn(ending), ending).toBe(false)
+    expect(cadence.mainTurn('answer'), ending).toBe(true)
+    expect(cadence.channel('blocker'), ending).toBe('prompt')
+  }
+})
+
 test('property: reviews follow the turns the person started, so the watchdog never reviews its way into a loop and never skips a turn of theirs', () => {
   // The worst case: every review answers with a new blocker, and every
-  // blocker that is sent starts a turn of its own, which ends for any
-  // reason. Reviews are exactly one per interval of the person's answered turns.
+  // blocker that is sent enters behind 0 to 2 turns of the person's queued
+  // before it, then has a turn of its own, which ends for any reason.
+  // Reviews are exactly one per interval of the person's answered turns.
   for (let seed = 1; seed <= 300; seed += 1) {
     const next = generator(seed)
     const interval = 1 + Math.floor(next() * 3)
@@ -239,10 +264,18 @@ test('property: reviews follow the turns the person started, so the watchdog nev
       reviews += 1
       if (cadence.channel('blocker') !== 'prompt') continue
       cadence.blockerSent()
+      // Turns queued before the prompt end first: the person's, counted, with every blocker their reviews find sent as a row.
+      for (let queued = Math.floor(next() * 3); queued > 0; queued -= 1) {
+        const before = pick(next, ['answer', 'answer', 'aborted', 'error', 'refusal'] as const)
+        if (before === 'answer') personTurns += 1
+        if (cadence.mainTurn(before)) reviews += 1
+        expect(cadence.channel('blocker'), 'seed ' + seed).toBe('row')
+      }
       if (next() < 0.2) {
         cadence.blockerDropped()
         continue
       }
+      cadence.blockerEntered()
       prompts += 1
       expect(cadence.mainTurn(pick(next, ['answer', 'answer', 'aborted', 'error', 'refusal'] as const)), 'seed ' + seed).toBe(false)
     }
@@ -489,6 +522,9 @@ type Fake = {
   now: number
   denySpawn: string | null
   dropPrompt: string | null
+  /** While true, a prompt waits to enter until the test calls its entry in `entering`. */
+  isHeld: boolean
+  readonly entering: (() => void)[]
 }
 
 function fake(): Fake {
@@ -504,6 +540,8 @@ function fake(): Fake {
     now: 0,
     denySpawn: null,
     dropPrompt: null,
+    isHeld: false,
+    entering: [],
     host: {
       agent: {
         spawn: async (args) => {
@@ -531,6 +569,7 @@ function fake(): Fake {
       prompt: {
         submit: async (input) => {
           f.submitted.push(input.text)
+          if (f.isHeld) return new Promise((resolve) => f.entering.push(() => resolve({})))
           return f.dropPrompt === null ? {} : { drop: f.dropPrompt }
         },
       },
@@ -600,6 +639,35 @@ test('the turn a blocker starts starts no review, and in the cooldown a blocker 
   await says(f, w, 'wd-2', answer([note('blocker', 'Lint fails.')]))
   expect(f.submitted.length).toBe(1)
   expect(f.rows).toEqual([advisory([note('blocker', 'Lint fails.')])])
+})
+
+test("the person's turn queued before a blocker prompt is reviewed, and the prompt's own turn is not, however it ends", async () => {
+  for (const isQueued of [false, true]) {
+    for (const ending of ['answer', 'aborted'] as const) {
+      const label = (isQueued ? 'one turn' : 'no turn') + ' queued, own turn ' + ending
+      const f = fake()
+      f.isHeld = true
+      const w = watchdogOf(f, { immuneTurns: 0 })
+      await exchange(f, w, 'Fix it.', 'Fixed.')
+      await says(f, w, 'wd-1', answer([note('blocker', 'Tests never ran.')]))
+      expect(f.submitted.length, label).toBe(1)
+      if (isQueued) {
+        await exchange(f, w, 'Next.', 'Done.')
+        expect(f.spawns.length, label).toBe(2)
+        // The cooldown holds from the send: this review's blocker goes as a row.
+        await says(f, w, 'wd-2', answer([note('blocker', 'Lint fails.')]))
+        expect(f.rows, label).toEqual([advisory([note('blocker', 'Lint fails.')])])
+      }
+      const reviewed = f.spawns.length
+      f.entering.shift()?.()
+      await flush()
+      await exchange(f, w, 'The cc-modpack plugin sent a message:\n' + (f.submitted[0] ?? ''), 'Running them.', ending)
+      expect(f.spawns.length, label).toBe(reviewed)
+      await exchange(f, w, 'More.', 'Done.')
+      expect(f.spawns.length, label).toBe(reviewed + 1)
+      expect(f.submitted.length, label).toBe(1)
+    }
+  }
 })
 
 test('after the person interrupts a turn, a blocker goes as a row until an answered turn', async () => {

@@ -156,7 +156,7 @@ Judged rules:
 - After every `Watchdog · interval` turns of the main conversation that end with an answer, a read-only agent (Read, Grep, Glob) reviews the turns since its last review, on `Watchdog · model`.
 - It reads your guidance from `WATCHDOG.md` and `.claude/WATCHDOG.md` in each folder from the project root down to the working folder.
 - A guard drops empty and "looks good" notes, repeats, and notes below `Watchdog · min severity`. It keeps at most `Watchdog · max notes` below blocker. A nit is a toast. A concern is a note Claude reads with its next request. A blocker is a prompt that starts a turn.
-- A cooldown follows each blocker. Until the turn it started ends, and through the next `Watchdog · immune turns` turns that end with an answer (3 by default), a blocker goes as a note Claude reads with its next request. The turn a blocker starts does not count toward `Watchdog · interval`. With 0, the review after the next answered turn may start a turn again.
+- A cooldown follows each blocker. Until the turn it started ends, and through the next `Watchdog · immune turns` turns that end with an answer (3 by default), a blocker goes as a note Claude reads with its next request. The turn a blocker starts does not count toward `Watchdog · interval`. Your own turns that end before the blocker's prompt enters do count. With 0, the review after the next answered turn may start a turn again.
 - After you interrupt a turn, a blocker goes as a note until a turn ends with an answer.
 - Three failed reviews in a row stop the watchdog until the pack reloads.
 
@@ -237,6 +237,8 @@ Results are masked as each tool returns them, so a Code Mode script gets the nam
 Diagrams asks Claude to draw each new diagram with D2 or nomnoml, never Mermaid, and draws each closed `d2` or `nomnoml` fence in place. The terminal shows a picture where it can show pictures (kitty, Ghostty, iTerm2), else D2's text drawing, else the source. A diagram whose text drawing is wider than the pane shows its source under one dim line: "Too wide to draw here." The desktop app, VS Code and the mobile apps draw an SVG. D2 needs the `d2` command on your PATH; nomnoml needs nothing.
 
 A Mermaid fence shows as a one-line notice, and Claude is asked once to redraw it. Claude still reads, quotes and edits an existing Mermaid file when you ask, and you see the notice in place of each Mermaid diagram. A fence that quotes a Mermaid diagram from a `.mmd`, `.mermaid` or Markdown file that Claude read in the same turn gets no redraw request. An edited copy gets one. With the Mermaid policy set to block, the default, a Write or Edit that adds a Mermaid fence or writes a `.mmd` or `.mermaid` file is refused, except under the exempt paths. So an edit of a `.mmd` file needs an exempt path or the steer policy.
+
+Diagrams hooks Read while it is on, to see each Mermaid source Claude reads. With the Mermaid policy set to block it also hooks Write, Edit and SendUserFile, and Diagram check hooks Write and Edit while `Diagram check · check written files` is on. Each hooked tool loses what a hooked tool loses (see [Loop guard](#loop-guard)).
 
 ## Diagram check
 

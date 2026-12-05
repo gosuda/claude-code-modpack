@@ -10,7 +10,7 @@
 /** plugin.json's name. Rows are keyed "<plugin>.<field>" and tools "mcp__<plugin>__<name>"; scripts/drift.ts checks it. */
 export const PLUGIN = 'cc-modpack'
 
-/** plugin.json's version, sent in the user-agent of every request the pack makes to a provider; scripts/drift.ts checks it. */
+/** plugin.json's version, sent in the user-agent of every request to a provider and to the judge; scripts/drift.ts checks it. */
 export const VERSION = '0.1.0'
 
 export const GROUPS = {
