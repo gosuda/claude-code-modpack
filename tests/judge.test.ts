@@ -1,6 +1,7 @@
 import type { HttpInit, HttpResponse } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
+import { VERSION } from '../hooks/core/features'
 import { ask, DEADLINE_MS, judgeFor, MAX_IN_FLIGHT, OPENROUTER_UNCHECKED, review, type Host, type JudgeClient } from '../hooks/core/judge'
 import {
   BLOCK_AT,
@@ -260,7 +261,8 @@ test('property: one dimension at defect probability x gives FAIL from the route 
 
 const KEY = 'ts-test-key-0123456789abcdef'
 const BASE = { stop_gate: true, typesafe_key: KEY } as const
-const HEADERS = { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', Accept: 'application/json' }
+// The pack's user-agent, as a provider request carries it, never the engine's.
+const HEADERS = { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', Accept: 'application/json', 'user-agent': 'cc-modpack/' + VERSION }
 
 type Sent = { readonly url: string; readonly init: HttpInit }
 type Fake = { readonly host: Host; readonly sent: Sent[]; readonly clock: { now: number } }
@@ -324,7 +326,7 @@ test('judgeFor makes a judge only while a feature that uses one is on', () => {
   }
 })
 
-test('a review sends one System One request with the pack key alone, no redirect, and the time left', async () => {
+test('a review sends one System One request with the pack key alone, the pack user-agent, no redirect, and the time left', async () => {
   const { host, sent } = fake()
   const result = await review(host, client(BASE), { route: 'stop', text: 'Done: the parser handles empty input.' })
   expect(result).toEqual({ kind: 'scorecard', verdict: 'PASS', scorecard: 'No dimension shows a material defect (highest P(defect)=0.05).\nJudged by jev-1.14.0.' })

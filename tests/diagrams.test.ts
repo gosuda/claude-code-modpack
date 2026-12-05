@@ -6,11 +6,15 @@ import {
   Drawings,
   editedText,
   exemptRoot,
+  hasUnquotedMermaid,
   isInside,
+  keepRead,
   lexicalJoin,
+  mermaidRead,
   pictureBox,
   pictureColumns,
   fitsWidth,
+  READ_KEPT,
   scanFences,
   splitReply,
   steerText,
@@ -64,6 +68,49 @@ test('adds: a call adds Mermaid only when the file holds more fences after it', 
   expect(after).toBe('x\n' + F + 'mermaid\nA --> B\n' + F + '\n')
   expect(addsMermaid(js, after ?? '')).toBe(true)
   expect(addsMermaid('js', 'mermaid')).toBe(false)
+})
+
+test('mermaidRead keeps a Mermaid file whole and the Mermaid bodies of a Markdown file, and nothing of any other file or record', () => {
+  const text = (content: string) => ({ type: 'text', file: { filePath: '/w/x', content, numLines: 1, startLine: 1, totalLines: 1 } })
+  expect(mermaidRead('/w/flow.MMD', text('graph TD\r\n  A --> B\r\n'))).toBe('graph TD\n  A --> B\n')
+  expect(mermaidRead('/w/flow.mermaid', text('graph LR'))).toBe('graph LR')
+  const doc = '# Doc\n' + MERMAID + 'Text.\n' + F + 'd2\na -> b\n' + F + '\n' + F + 'mermaid\nC --> D\n' + F + '\n'
+  expect(mermaidRead('/w/doc.md', text(doc))).toBe('graph TD\n  A --> B\0C --> D')
+  expect(mermaidRead('/w/doc.md', text('# No diagram\n'))).toBe('')
+  expect(mermaidRead('/w/notes.txt', text(MERMAID))).toBe('')
+  expect(mermaidRead('/w/flow.mmd', { type: 'image', file: { base64: '', type: 'image/png', originalSize: 0 } })).toBe('')
+  expect(mermaidRead('/w/flow.mmd', 'ran')).toBe('')
+})
+
+test('keepRead parts reads with a NUL, keeps the newest READ_KEPT characters, and says when it cut', () => {
+  expect([keepRead('', ''), keepRead('a', ''), keepRead('', 'a'), keepRead('a', 'b')]).toEqual([
+    { text: '', isCut: false },
+    { text: 'a', isCut: false },
+    { text: 'a', isCut: false },
+    { text: 'a\0b', isCut: false },
+  ])
+  // Compared by length and ends, so a failure reports a short diff.
+  const most = 'x'.repeat(READ_KEPT - 2)
+  const fits = keepRead(most, 'y')
+  expect([fits.text.length, fits.text.startsWith('xx'), fits.text.endsWith('x\0y'), fits.isCut]).toEqual([READ_KEPT, true, true, false])
+  const over = keepRead(most, 'yz')
+  expect([over.text.length, over.text.endsWith('x\0yz'), over.isCut]).toEqual([READ_KEPT, true, true])
+  const alone = keepRead('', 'q' + 'y'.repeat(READ_KEPT))
+  expect([alone.text.length, alone.text.startsWith('yy'), alone.isCut]).toEqual([READ_KEPT, true, true])
+})
+
+test('hasUnquotedMermaid: a fence whose body, trimmed, occurs in the sources read is a quote; an edited, empty or unread one is not', () => {
+  const read = 'graph TD\n  A --> B\n\0C --> D'
+  expect(hasUnquotedMermaid('Here:\n' + MERMAID, read)).toBe(false)
+  expect(hasUnquotedMermaid(F + 'mermaid\n\n  graph TD\n  A --> B  \n' + F + '\n', read)).toBe(false)
+  expect(hasUnquotedMermaid(F + 'mermaid\nC --> D\n' + F + '\nand ' + F + 'd2\na -> b\n' + F + '\n', read)).toBe(false)
+  expect(hasUnquotedMermaid(MERMAID.replace('A --> B', 'A --> C'), read)).toBe(true)
+  expect(hasUnquotedMermaid(MERMAID, '')).toBe(true)
+  expect(hasUnquotedMermaid(F + 'mermaid\n   \n' + F + '\n', read)).toBe(true)
+  // A body that spans two reads quotes neither.
+  expect(hasUnquotedMermaid(F + 'mermaid\nA --> B\nC --> D\n' + F + '\n', 'graph TD\n  A --> B\0C --> D')).toBe(true)
+  // One quote beside a new diagram still holds a new one.
+  expect(hasUnquotedMermaid(MERMAID + F + 'mermaid\nE --> F\n' + F + '\n', read)).toBe(true)
 })
 
 test('editedText applies the first match or every one, and says null when old_string is empty or absent', () => {
@@ -637,6 +684,61 @@ test('the steer policy still asks for a redraw but refuses no write', { options:
   expect((await $.tool.call({ tool: 'Write', file_path: '/work/a.mmd', content: 'graph TD' })).deny).toBe(undefined)
   await finish($, MERMAID)
   expect(submitted).toEqual(['plugin: ' + REDRAW])
+})
+
+const FLOW = 'graph TD\n  A --> B\n'
+const DOC = '# Doc\n\n' + F + 'mermaid\nC --> D\n' + F + '\n'
+
+/** Read beneath the pack: each path's text from `files`, as a text record. */
+function reads(on: On, files: Readonly<Record<string, string>>): void {
+  on('tool.call', { tool: 'Read' }, ($$, e) => {
+    const content = files[e.file_path] ?? ''
+    const lines = content.split('\n').length
+    return { result: { type: 'text', file: { filePath: e.file_path, content, numLines: lines, startLine: 1, totalLines: lines } } }
+  })
+}
+
+test('a reply that quotes a Mermaid file or a Markdown file\'s Mermaid read this turn asks no redraw', { options: ON }, async ($, on) => {
+  const submitted = prompts(on)
+  reads(on, { '/w/flow.mmd': FLOW, '/w/doc.md': DOC })
+  await $.tool.call({ tool: 'Read', file_path: '/w/flow.mmd' })
+  await finish($, 'The file holds:\n' + MERMAID)
+  // A subagent's read counts too, since its report can carry the source, and its turn's end keeps the sources.
+  await $.tool.call({ tool: 'Read', file_path: '/w/doc.md', ...{ agentId: 'agent-1' } })
+  await finish($, 'Searched.', 'agent-1')
+  await finish($, 'The doc holds:\n' + F + 'mermaid\nC --> D\n' + F + '\n')
+  expect(submitted).toEqual([])
+})
+
+test('an edited quote, a quote a turn after its read, and Mermaid read from another kind of file each ask once for a redraw', { options: ON }, async ($, on) => {
+  const submitted = prompts(on)
+  reads(on, { '/w/flow.mmd': FLOW, '/w/notes.txt': FLOW })
+  await $.tool.call({ tool: 'Read', file_path: '/w/flow.mmd' })
+  await finish($, MERMAID.replace('A --> B', 'A --> C'))
+  expect(submitted).toEqual(['plugin: ' + REDRAW])
+  // The redraw's own reply.
+  await finish($, 'Redrawn.')
+  await $.tool.call({ tool: 'Read', file_path: '/w/flow.mmd' })
+  // The sources last one main-loop turn, however it ends.
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: true, turnId: 't', reason: 'aborted' })
+  await finish($, MERMAID)
+  expect(submitted.length).toBe(2)
+  await finish($, 'Redrawn.')
+  await $.tool.call({ tool: 'Read', file_path: '/w/notes.txt' })
+  await finish($, MERMAID)
+  expect(submitted.length).toBe(3)
+})
+
+test('past READ_KEPT characters read in one turn, the oldest go: a quote of them asks for a redraw, and /modpack says why', { options: ON }, async ($, on) => {
+  const submitted = prompts(on)
+  mock.env(on, {})
+  on('settings.read', () => ({ value: {} }))
+  reads(on, { '/w/flow.mmd': FLOW, '/w/big.mmd': '%% ' + 'x'.repeat(READ_KEPT) })
+  await $.tool.call({ tool: 'Read', file_path: '/w/flow.mmd' })
+  await $.tool.call({ tool: 'Read', file_path: '/w/big.mmd' })
+  await finish($, MERMAID)
+  expect(submitted).toEqual(['plugin: ' + REDRAW])
+  expect(await modpack($)).toMatch(/Diagrams +on, fell back: more Mermaid was read in one turn than the 262,144 characters kept, so a reply that quotes the oldest of it is asked for a redraw/)
 })
 
 // The Mermaid guard

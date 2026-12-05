@@ -74,15 +74,21 @@ export function configFolder(configDir: string | undefined, home: string | undef
   return home !== undefined && home.startsWith('/') ? lexicalJoin('/', [...home.split('/'), '.claude']) : null
 }
 
+// The folders of Claude Code's own bookkeeping under its folder: transcripts and auto-memory, and plans.
+const BOOKKEEPING: readonly string[] = ['projects', 'plans']
+
 /**
- * Whether an edit's file is Claude Code's own: memory, plans and other
- * bookkeeping under its folder, which are not the person's work. A plan goes
- * to Plan scorecard instead, so it is judged once. Read by spelling with "."
- * and ".." folded, so a path that climbs out, or a folder whose name only
- * starts the same, is the person's.
+ * Whether an edit's file is Claude Code's own bookkeeping: a transcript or
+ * memory file under its folder's projects/, or a plan under plans/, which
+ * goes to Plan scorecard instead, so it is judged once. Any other file in the
+ * folder can be the person's work (settings, agents, skills), so it is
+ * reviewed. Read by spelling with "." and ".." folded, so a path that climbs
+ * out, or a folder whose name only starts the same, is the person's.
  */
 export function isClaudeFile(file: string, folder: string | null): boolean {
-  return folder !== null && file.startsWith('/') && isInside(lexicalJoin('/', file.split('/')), folder)
+  if (folder === null || !file.startsWith('/')) return false
+  const path = lexicalJoin('/', file.split('/'))
+  return BOOKKEEPING.some((name) => isInside(path, lexicalJoin(folder, [name])))
 }
 
 /** One file's changes in a turn: their texts joined in order, and how many edits made them. */

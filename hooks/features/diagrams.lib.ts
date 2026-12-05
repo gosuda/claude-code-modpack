@@ -1,8 +1,10 @@
 import type { ConfigPath } from '../core/config'
+import * as v from '../vendor/valibot/index.mjs'
 
 // Pure logic for Diagrams: the fence scanner the render hooks, the Mermaid
-// guard and the redraw request share, the picture box, the steer text, path
-// joins for the exempt paths, and the drawing cache. Nothing here calls $.
+// guard and the redraw request share, the quotes the redraw request skips,
+// the picture box, the steer text, path joins for the exempt paths, and the
+// drawing cache. Nothing here calls $.
 
 export type DrawnEngine = 'd2' | 'nomnoml'
 
@@ -107,6 +109,55 @@ export function countMermaid(text: string): number {
 /** Whether going from `before` to `after` adds a Mermaid fence: the after side holds more of them. */
 export function addsMermaid(before: string, after: string): boolean {
   return countMermaid(after) > countMermaid(before)
+}
+
+// Quotes: a reply that shows an existing Mermaid source asks no redraw.
+
+/** The most characters of Mermaid source one turn keeps for telling a quote from a new diagram. */
+export const READ_KEPT = 262_144
+
+// A Read record that holds text; any other (an image, a PDF, a hook's own answer) brings no source.
+const ReadText = v.object({ type: v.literal('text'), file: v.object({ content: v.string() }) })
+
+/**
+ * The Mermaid source a Read of `path` brought in: a Mermaid file's text, or
+ * the bodies of a Markdown file's Mermaid fences, parted by a NUL; '' for any
+ * other file or record. Line ends read as the fence scanner reads them. The
+ * record holds the file's own text; the model reads it with line numbers
+ * (seen live on Claude Code 2.1.337), which a faithful quote leaves out.
+ */
+export function mermaidRead(path: string, record: unknown): string {
+  const read = v.safeParse(ReadText, record)
+  if (!read.success) return ''
+  const text = read.output.file.content.replaceAll('\r\n', '\n')
+  if (isMermaidFile(path)) return text
+  if (!isMarkdownFile(path)) return ''
+  return scanFences(text)
+    .filter((fence) => fence.language === 'mermaid')
+    .map((fence) => fence.source)
+    .join('\0')
+}
+
+/**
+ * `kept` with `source` after it, parted by a NUL so no body matches across
+ * two reads, cut to the newest READ_KEPT characters. `isCut` says the cut
+ * dropped text.
+ */
+export function keepRead(kept: string, source: string): { readonly text: string; readonly isCut: boolean } {
+  if (source === '') return { text: kept, isCut: false }
+  const joined = kept === '' ? source : kept + '\0' + source
+  return joined.length > READ_KEPT ? { text: joined.slice(joined.length - READ_KEPT), isCut: true } : { text: joined, isCut: false }
+}
+
+/**
+ * Whether `answer` holds a Mermaid fence that is not a quote: its body,
+ * trimmed, is empty or does not occur in `read`, the sources read this turn.
+ */
+export function hasUnquotedMermaid(answer: string, read: string): boolean {
+  return scanFences(answer).some((fence) => {
+    const body = fence.source.trim()
+    return fence.language === 'mermaid' && (body === '' || !read.includes(body))
+  })
 }
 
 /** The file after an Edit, or null when `oldString` is empty or not in it (the tool then fails, or makes a new file). */

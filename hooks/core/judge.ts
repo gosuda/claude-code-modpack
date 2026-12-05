@@ -1,7 +1,7 @@
 import type { EngineInterface, HttpResponse } from 'claude-code'
 import * as v from '../vendor/valibot/index.mjs'
 import type { Judge, JudgeBackend, ModpackConfig } from './config'
-import { FEATURES, type FeatureId } from './features'
+import { FEATURES, PLUGIN, VERSION, type FeatureId } from './features'
 import {
   buildQuestions,
   combineVerdicts,
@@ -65,6 +65,8 @@ const KEY_NAMES: { readonly [B in JudgeBackend]: string } = { typesafe: 'TypeSaf
 // model the pack's default id names, jev-1.14.0, is owed to S6.
 const OPENROUTER_MODELS: ReadonlyMap<string, string> = new Map([['jev-1.14.0', 'typesafe/jev-1.14']])
 
+// The pack's own name and version, as routes.ts sends to a provider, in place of the engine's default.
+const USER_AGENT = PLUGIN + '/' + VERSION
 const TIMED_OUT = 'judge request timed out'
 const MALFORMED = 'judge answer was malformed'
 const REFUSED = 'judge refused to answer'
@@ -286,7 +288,7 @@ async function call(
     try {
       response = await $.http.fetch(origin + PATHS[backend], {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + admitted.key, 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers: { Authorization: 'Bearer ' + admitted.key, 'Content-Type': 'application/json', Accept: 'application/json', 'user-agent': USER_AGENT },
         body: JSON.stringify({ model: backend === 'openrouter' ? (OPENROUTER_MODELS.get(model) ?? model) : model, state, questions }),
         redirect: 'manual',
         timeoutMs: Math.ceil(left),

@@ -86,7 +86,7 @@ To check that the keys work, run `/modpack probe`. It asks first, because each c
 
 ## The pack's own rule
 
-The pack never polls any vendor's usage or quota endpoint, never reuses another tool's OAuth token, and never spoofs a client identity. A request to a provider carries that provider's key, set by you, and the user-agent `cc-modpack/0.1.0`. Claude Code's own credentials never leave with it.
+The pack never polls any vendor's usage or quota endpoint, never reuses another tool's OAuth token, and never spoofs a client identity. A request to a provider or to the judge carries its key, set by you, and the user-agent `cc-modpack/0.1.0`. Claude Code's own credentials never leave with it.
 
 ## Stop gate
 
@@ -101,7 +101,7 @@ A judge failure never blocks. With no key, an HTTP error, a malformed answer or 
 - Each reviews a call after it ran and never blocks it. A FAIL or UNCERTAIN scorecard reaches Claude as the call's context. Every outcome shows you a notice row.
 - Edit scorecard holds an edit's result at most 8 seconds for its scorecard. A later one reaches Claude with its next request. With the `turn-end` cadence, each file gets one review when the turn ends.
 - Plan scorecard reads the plan from ExitPlanMode's result, or from the `.md` file in `~/.claude/plans` that the result names.
-- Edit scorecard skips files in Claude Code's own folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`): memory, plans and other bookkeeping, which are not your work. A plan goes to Plan scorecard instead, so it is judged once. If the pack cannot place that folder, it reviews those files too, and `/modpack` says so.
+- Edit scorecard skips Claude Code's own bookkeeping in its folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`): transcripts and memory under `projects/`, and plans under `plans/`. A plan goes to Plan scorecard instead, so it is judged once. Every other file in that folder, such as your settings, agents and skills, can be your work, so Edit scorecard reviews it. If the pack cannot place that folder, it reviews the bookkeeping too, and `/modpack` says so.
 - A judge failure never blocks: the call keeps its result, and the notice says why.
 
 ## Priority review
@@ -236,7 +236,7 @@ Results are masked as each tool returns them, so a Code Mode script gets the nam
 
 Diagrams asks Claude to draw each new diagram with D2 or nomnoml, never Mermaid, and draws each closed `d2` or `nomnoml` fence in place. The terminal shows a picture where it can show pictures (kitty, Ghostty, iTerm2), else D2's text drawing, else the source. A diagram whose text drawing is wider than the pane shows its source under one dim line: "Too wide to draw here." The desktop app, VS Code and the mobile apps draw an SVG. D2 needs the `d2` command on your PATH; nomnoml needs nothing.
 
-A Mermaid fence shows as a one-line notice, and Claude is asked once to redraw it. Claude still reads, quotes and edits an existing Mermaid file when you ask, and you see the notice in place of each Mermaid diagram; a reply that quotes one gets the redraw request too. With the Mermaid policy set to block, the default, a Write or Edit that adds a Mermaid fence or writes a `.mmd` or `.mermaid` file is refused, except under the exempt paths. So an edit of a `.mmd` file needs an exempt path or the steer policy.
+A Mermaid fence shows as a one-line notice, and Claude is asked once to redraw it. Claude still reads, quotes and edits an existing Mermaid file when you ask, and you see the notice in place of each Mermaid diagram. A fence that quotes a Mermaid diagram from a `.mmd`, `.mermaid` or Markdown file that Claude read in the same turn gets no redraw request. An edited copy gets one. With the Mermaid policy set to block, the default, a Write or Edit that adds a Mermaid fence or writes a `.mmd` or `.mermaid` file is refused, except under the exempt paths. So an edit of a `.mmd` file needs an exempt path or the steer policy.
 
 ## Diagram check
 

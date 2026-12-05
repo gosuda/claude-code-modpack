@@ -242,20 +242,28 @@ for (const [cadence, options] of [
   ['each edit', ON],
   ['turn end', TURN_END],
 ] as const) {
-  test(cadence + ": a memory or plan file in Claude Code's folder is not reviewed or shown; a project file and look-alikes are", { options }, async ($, on) => {
+  test(cadence + ": a transcript, memory or plan file in Claude Code's folder is not reviewed or shown; its other files, project files and look-alikes are", { options }, async ($, on) => {
     const { rows } = floor(on)
     const fake = judge(on)
     tools(on)
     on('turn.complete', ($$, e) => ({ text: e.answer }))
     expect(await $.tool.call({ tool: 'Write', file_path: '/home/u/.claude/projects/-w/memory/MEMORY.md', content: '- DEFECT note' })).toEqual(OK)
     expect(await $.tool.call({ tool: 'Write', file_path: '/home/u/.claude/plans/quiet-plan.md', content: '# DEFECT plan' })).toEqual(OK)
-    expect(await edit($, '/home/u/.claude/./settings.json', 'a', 'DEFECT')).toEqual(OK)
+    // The person's own work in that folder, and a folder whose name only starts like the bookkeeping's.
+    await edit($, '/home/u/.claude/./CLAUDE.md', 'a', 'b')
+    await edit($, '/home/u/.claude/projects-old/notes.md', 'a', 'b')
     await edit($, '/w/a.ts', 'a', 'b')
     await edit($, '/home/u/.claude-old/x.ts', 'a', 'b')
     await edit($, '/home/u/.claude/../w/c.ts', 'a', 'b')
     await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
-    expect(fake.judged.map((judged) => judged.body.state['file'])).toEqual(['/w/a.ts', '/home/u/.claude-old/x.ts', '/home/u/.claude/../w/c.ts'])
-    expect(notices(rows()).length).toBe(3)
+    expect(fake.judged.map((judged) => judged.body.state['file'])).toEqual([
+      '/home/u/.claude/./CLAUDE.md',
+      '/home/u/.claude/projects-old/notes.md',
+      '/w/a.ts',
+      '/home/u/.claude-old/x.ts',
+      '/home/u/.claude/../w/c.ts',
+    ])
+    expect(notices(rows()).length).toBe(5)
   })
 }
 
@@ -275,17 +283,30 @@ test("with Claude Code's folder unknown every file is reviewed, and /modpack say
   await $.tool.call({ tool: 'Write', file_path: '/home/u/.claude/plans/p.md', content: '# A plan' })
   expect(fake.judged.length).toBe(1)
   expect(await modpack($)).toMatch(
-    /\n {2}Edit scorecard +on, fell back: Claude Code's folder is unknown \(CLAUDE_CONFIG_DIR is not an absolute path, or HOME is not set\), so its files are reviewed too\n/,
+    /\n {2}Edit scorecard +on, fell back: Claude Code's folder is unknown \(CLAUDE_CONFIG_DIR is not an absolute path, or HOME is not set\), so its transcripts, memory and plans are reviewed too\n/,
   )
 })
 
-test("configFolder and isClaudeFile read Claude Code's folder by spelling", () => {
+test("configFolder and isClaudeFile read Claude Code's folder and its bookkeeping by spelling", () => {
   expect([configFolder(undefined, '/home/u'), configFolder('', '/home/u/'), configFolder('/a/./b/../cfg/', '/home/u')]).toEqual(['/home/u/.claude', '/home/u/.claude', '/a/cfg'])
   expect([configFolder('cfg', '/home/u'), configFolder(undefined, undefined), configFolder(undefined, 'home/u')]).toEqual([null, null, null])
   const folder = '/home/u/.claude'
-  expect(['/home/u/.claude', '/home/u/.claude/plans/p.md', '/home/u//.claude/x', '/home/u/w/../.claude/x'].map((file) => isClaudeFile(file, folder))).toEqual([true, true, true, true])
-  expect(['/home/u/.claude-old/x', '/home/u/.claude/../x', '.claude/x', '/home/u/claude/x'].map((file) => isClaudeFile(file, folder))).toEqual([false, false, false, false])
-  expect(isClaudeFile('/home/u/.claude/x', null)).toBe(false)
+  const bookkeeping = ['/home/u/.claude/projects/-w/t.jsonl', '/home/u/.claude/plans/p.md', '/home/u//.claude/projects/x', '/home/u/w/../.claude/plans/x', '/home/u/.claude/./plans/p.md']
+  expect(bookkeeping.map((file) => isClaudeFile(file, folder))).toEqual(bookkeeping.map(() => true))
+  const work = [
+    '/home/u/.claude',
+    '/home/u/.claude/settings.json',
+    '/home/u/.claude/agents/a.md',
+    '/home/u/.claude/projects-old/x',
+    '/home/u/.claude/plans2/p.md',
+    '/home/u/.claude/x/plans/p.md',
+    '/home/u/.claude-old/plans/x',
+    '/home/u/.claude/plans/../x',
+    '.claude/plans/x',
+    '/home/u/claude/plans/x',
+  ]
+  expect(work.map((file) => isClaudeFile(file, folder))).toEqual(work.map(() => false))
+  expect(isClaudeFile('/home/u/.claude/plans/x', null)).toBe(false)
 })
 
 // Turn end.

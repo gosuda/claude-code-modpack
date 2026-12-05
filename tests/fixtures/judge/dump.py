@@ -12,7 +12,9 @@ import json
 import sys
 
 spec = importlib.util.spec_from_file_location("reflector", sys.argv[1])
+assert spec is not None
 surface = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
 spec.loader.exec_module(surface)
 
 EMOJI = chr(0x1F600)

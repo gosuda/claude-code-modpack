@@ -419,6 +419,9 @@ No session that could be run here offers `SendUserFile`, so the probe's deny nev
 - **Two `session.start` hooks.** `claude plugin validate` refuses two `session.start` hooks without a matcher.
 - **HTTP 400 retry.** After an HTTP 400 the engine resends the request without `data_flow`.
 - **`http.fetch` sees plain bodies.** `http.fetch` sees engine requests, including the plugin's own `$.model.complete` requests, with plain string bodies.
+- **A plugin's prompt waits behind a queued prompt.** A prompt that a plugin submits with `wait: false` enters only after any prompt queued before it has run, and `$.prompt.submit` resolves only when it enters. So Diagrams counts only the turn after its redraw request enters as the redraw's answer. Seen by close-code in the closing pass, on 2.1.337. close2-code saw it again in a `claude -p` run with a scripted stub model: two prompts sent together, the first answered with Mermaid, and the redraw request entered after the second prompt's turn.
+- **`claude -p` draws no surface.** Under `claude -p`, `$.ui.ask` rejects and `$.session.surfaces()` returns an empty list. So `/modpack probe` refuses there and says why (close-code's `-p` probe run).
+- **Message Threads send follow-ups without tools.** With Message Threads on, a follow-up main-loop request is a continue body: `thread: { type: 'continue' }`, only the new messages, and no `tools` key. In close-code's live redraw run (`claude -p`, haiku), each request that carried a redraw prompt held one or two messages and no tools.
 
 ## Independent re-runs
 

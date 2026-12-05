@@ -7,8 +7,9 @@ import { card, changeOf, configFolder, EDIT_TOOLS, holdMs, isAdvice, isClaudeFil
 
 /**
  * Reviews each change Edit, Write and NotebookEdit make, through the judge's
- * write route, after the call ran. A file in Claude Code's own folder
- * (CLAUDE_CONFIG_DIR, else ~/.claude) is not reviewed (isClaudeFile). A FAIL or UNCERTAIN card reaches the model
+ * write route, after the call ran. Claude Code's own bookkeeping in its
+ * folder (CLAUDE_CONFIG_DIR, else ~/.claude), its projects/ and plans/, is
+ * not reviewed (isClaudeFile). A FAIL or UNCERTAIN card reaches the model
  * as the call's context; every outcome shows the person a notice row.
  *
  * The hook matches the tools by name, so under Code Mode it hears a script's
@@ -60,11 +61,11 @@ export function installEditScorecard(on: On, settings: Enabled<'edit_scorecard'>
   })
 }
 
-/** Claude Code's own folder, read from the environment at each edit. While it is unknown, its files are reviewed, and a receipt says so. */
+/** Claude Code's own folder, read from the environment at each edit. While it is unknown, its bookkeeping is reviewed too, and a receipt says so. */
 async function claudeFolder($: EngineInterface, fellBack: (note: string) => void): Promise<string | null> {
   const [configDir, home] = await Promise.all([$.env.get('CLAUDE_CONFIG_DIR'), $.env.get('HOME')])
   const folder = configFolder(configDir, home)
-  if (folder === null) fellBack("Claude Code's folder is unknown (CLAUDE_CONFIG_DIR is not an absolute path, or HOME is not set), so its files are reviewed too")
+  if (folder === null) fellBack("Claude Code's folder is unknown (CLAUDE_CONFIG_DIR is not an absolute path, or HOME is not set), so its transcripts, memory and plans are reviewed too")
   return folder
 }
 

@@ -212,10 +212,19 @@ test('immune turns: at interval 1, a blocker after a blocker first starts a turn
   }
 })
 
-test('property: the watchdog never reviews its way into a loop', () => {
+test("the blocker's own turn ends at its first end, whatever the reason, so the person's next answered turn counts", () => {
+  for (const ending of ['aborted', 'error', 'refusal', 'answer'] as const) {
+    const cadence = new Cadence(1, 0)
+    cadence.blockerSent()
+    expect(cadence.mainTurn(ending), ending).toBe(false)
+    expect(cadence.mainTurn('answer'), ending).toBe(true)
+  }
+})
+
+test('property: reviews follow the turns the person started, so the watchdog never reviews its way into a loop and never skips a turn of theirs', () => {
   // The worst case: every review answers with a new blocker, and every
-  // blocker that is sent starts a turn of its own, which ends with an
-  // answer. Reviews stay bounded by the turns the person started.
+  // blocker that is sent starts a turn of its own, which ends for any
+  // reason. Reviews are exactly one per interval of the person's answered turns.
   for (let seed = 1; seed <= 300; seed += 1) {
     const next = generator(seed)
     const interval = 1 + Math.floor(next() * 3)
@@ -235,9 +244,9 @@ test('property: the watchdog never reviews its way into a loop', () => {
         continue
       }
       prompts += 1
-      expect(cadence.mainTurn('answer'), 'seed ' + seed).toBe(false)
+      expect(cadence.mainTurn(pick(next, ['answer', 'answer', 'aborted', 'error', 'refusal'] as const)), 'seed ' + seed).toBe(false)
     }
-    expect(reviews <= Math.floor(personTurns / interval), 'seed ' + seed).toBe(true)
+    expect(reviews, 'seed ' + seed).toBe(Math.floor(personTurns / interval))
     expect(prompts <= reviews, 'seed ' + seed).toBe(true)
   }
 })

@@ -177,6 +177,8 @@ export type Channel = 'toast' | 'row' | 'prompt'
  * cooldown follows: until that turn ends, and through the next `immuneTurns`
  * answered main-loop turns, a blocker goes as a row instead. With 0, the
  * review after the first answered turn that follows may start a turn again.
+ * The blocker's own turn ends at its first end, whatever the reason, so a
+ * turn after an interrupted or failed one is the person's and counts.
  * After the person interrupted a turn, a blocker goes as a row until the
  * next answered one.
  */
@@ -196,6 +198,8 @@ export class Cadence {
 
   /** Takes one main-loop turn's end; true when a review is due. */
   mainTurn(reason: TurnReason): boolean {
+    const isOwnTurn = this.#isOwnTurnNext
+    this.#isOwnTurnNext = false
     switch (reason) {
       case 'aborted':
         this.#isInterrupted = true
@@ -205,10 +209,7 @@ export class Cadence {
         return false
       case 'answer': {
         this.#isInterrupted = false
-        if (this.#isOwnTurnNext) {
-          this.#isOwnTurnNext = false
-          return false
-        }
+        if (isOwnTurn) return false
         // The blocker's own turn is not counted, so each immuneTurns value holds back one more turn.
         if (this.#sinceBlocker !== null) {
           this.#sinceBlocker += 1

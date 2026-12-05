@@ -8,6 +8,7 @@ import {
   CELL_PX,
   DEFAULT_VIEWPORT,
   Drawings,
+  READ_KEPT,
   absolute,
   addsMermaid,
   countMermaid,
@@ -15,10 +16,13 @@ import {
   editedText,
   exemptRoot,
   fitsWidth,
+  hasUnquotedMermaid,
   isInside,
   isMarkdownFile,
   isMermaidFile,
+  keepRead,
   lexicalJoin,
+  mermaidRead,
   pictureBox,
   pictureColumns,
   splitReply,
@@ -37,6 +41,7 @@ const TOO_WIDE = 'Too wide to draw here.'
 const REDRAW = 'Your last reply drew a diagram in Mermaid, which is not drawn here. Redraw it as a d2 or nomnoml fenced code block, and do not use Mermaid.'
 const ADDS_FENCE = 'Refused by Diagrams: this adds a Mermaid diagram (a mermaid code fence), which is not drawn here. Draw it in a d2 or nomnoml fence instead.'
 const MERMAID_FILE = 'Refused by Diagrams: this writes a Mermaid file (.mmd or .mermaid). Write the diagram as D2 (.d2) or nomnoml (.nomnoml) instead.'
+const READ_CUT = 'more Mermaid was read in one turn than the ' + READ_KEPT.toLocaleString('en-US') + ' characters kept, so a reply that quotes the oldest of it is asked for a redraw'
 // How long a render hook waits for a d2 run before it answers with the source; the drawing follows when it lands.
 const DEADLINE_MS = 300
 // The terminal's drawings hold a PNG of up to 2 MiB each.
@@ -85,7 +90,8 @@ type Guarded = Extract<ToolCallInput, { readonly tool: (typeof GUARDED)[number] 
  *   cut short: a nomnoml layout (20-70 ms for 20 nodes, about 1.5 s at the
  *   200-part cap of core/diagram.ts) can hold an answer past the deadline.
  * - Guard: every surface draws a Mermaid fence as a one-line notice, and a
- *   finished reply that holds one asks once for a redraw (Redraw). Under the block
+ *   finished reply that holds one asks once for a redraw (Redraw), unless
+ *   the fence quotes a Mermaid source Claude read this turn. Under the block
  *   policy, a Write or Edit that adds one, or a SendUserFile that shows one,
  *   is refused outside the exempt paths.
  *
@@ -106,6 +112,8 @@ export function installDiagrams(
   const pictures = new Drawings<TerminalDrawing>(PICTURES_KEPT, failed)
   const vectors = new Drawings<VectorDrawing>(DRAWINGS_KEPT, failed)
   let redraw: Redraw = 'none'
+  // The Mermaid sources read during the main loop's turn (keepRead), which its reply may quote.
+  let read = ''
 
   on('prompt.compose', { model: /^/ }, async ($, e, next) => {
     const composed = await next(e)
@@ -189,9 +197,24 @@ export function installDiagrams(
     return next({ ...e, props: { ...e.props, text: withoutMermaid(e.props.text, NOTICE_LINE) } })
   })
 
-  // A main-loop reply that holds Mermaid asks once for a redraw. Every ending is heard, so the redraw's own turn clears it however it ends.
+  // A Read of a Mermaid or Markdown file, a script's file().text() and a subagent's among them: a source a reply may quote this turn.
+  on('tool.call', { tool: 'Read' }, async ($, e, next) => {
+    const result = await next(e)
+    // A refusal or an error carries no text record, so it adds nothing.
+    const kept = keepRead(read, mermaidRead(e.file_path, result.result))
+    if (kept.isCut) fellBack(READ_CUT)
+    read = kept.text
+    return result
+  }).catch(($, e, next) => {
+    fellBack('a read was not kept, so a reply that quotes it is asked for a redraw: ' + oneLine(next.error.message ?? next.error.kind))
+    return next(e)
+  })
+
+  // A main-loop reply that holds Mermaid, other than a quote of a source read this turn, asks once for a redraw. Every ending is heard, so the redraw's own turn clears it however it ends.
   on('turn.complete', { reason: ['answer', 'aborted', 'refusal', 'error'] }, ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
+    const quotable = read
+    read = ''
     switch (redraw) {
       case 'entered':
         // The redraw's own turn: its reply never asks again.
@@ -201,7 +224,7 @@ export function installDiagrams(
         // A prompt queued before the request: this reply is not the redraw's.
         break
       case 'none':
-        if (e.reason === 'answer' && countMermaid(e.answer) > 0) {
+        if (e.reason === 'answer' && hasUnquotedMermaid(e.answer, quotable)) {
           redraw = 'asked'
           askRedraw($, fellBack, (hasEntered) => {
             redraw = hasEntered ? 'entered' : 'none'
