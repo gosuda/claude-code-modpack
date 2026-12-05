@@ -1,0 +1,519 @@
+{
+  "name": "cc-modpack",
+  "version": "0.1.0",
+  "description": "One mod whose every feature is an on/off row in /config: judge reviews, rules, external models, diagrams, guards and privacy.",
+  "author": {
+    "name": "gosuda"
+  },
+  "license": "Apache-2.0",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "typesafe_key": {
+      "type": "string",
+      "title": "TypeSafe key · enter keys here, change the rest in /config",
+      "description": "Enter your keys on this screen and change every other setting in /config, because this screen skips the pack's checks and saves every value it shows. Then run /modpack. This key is for TypeSafe System One, the default judge backend.",
+      "sensitive": true,
+      "default": ""
+    },
+    "openrouter_key": {
+      "type": "string",
+      "title": "OpenRouter key",
+      "description": "API key for OpenRouter, used by the judge's openrouter backend and the openrouter route of Subagent routing and Ask model.",
+      "sensitive": true,
+      "default": ""
+    },
+    "minimax_key": {
+      "type": "string",
+      "title": "MiniMax key",
+      "description": "API key for MiniMax, used by the minimax route of Subagent routing and Ask model.",
+      "sensitive": true,
+      "default": ""
+    },
+    "moonshot_key": {
+      "type": "string",
+      "title": "Moonshot key",
+      "description": "API key for Moonshot (Kimi), used by the moonshot route of Subagent routing and Ask model.",
+      "sensitive": true,
+      "default": ""
+    },
+    "zai_key": {
+      "type": "string",
+      "title": "Z.ai key",
+      "description": "API key for Z.ai (GLM), used by the zai route of Subagent routing and Ask model.",
+      "sensitive": true,
+      "default": ""
+    },
+    "deepseek_key": {
+      "type": "string",
+      "title": "DeepSeek key",
+      "description": "API key for DeepSeek, used by the deepseek route of Subagent routing and Ask model.",
+      "sensitive": true,
+      "default": ""
+    },
+    "stop_gate": {
+      "type": "boolean",
+      "title": "Stop gate",
+      "description": "Review the finished turn with the judge, and block once when it finds a clear defect.",
+      "default": false
+    },
+    "judge_backend": {
+      "type": "string",
+      "title": "Judge · backend",
+      "description": "Where judge reviews go: TypeSafe System One or OpenRouter Decisions.",
+      "options": [
+        "typesafe",
+        "openrouter"
+      ],
+      "default": "typesafe"
+    },
+    "judge_model": {
+      "type": "string",
+      "title": "Judge · model",
+      "description": "Pinned judge model id. The thresholds are tuned to jev-1.14.0.",
+      "default": "jev-1.14.0"
+    },
+    "judge_base_url": {
+      "type": "string",
+      "title": "Judge · base URL",
+      "description": "Empty uses the backend's own origin: https://api.typesafe.ai or https://openrouter.ai.",
+      "default": ""
+    },
+    "edit_scorecard": {
+      "type": "boolean",
+      "title": "Edit scorecard",
+      "description": "Score edits with the judge and show the scorecard as advice.",
+      "default": false
+    },
+    "edit_scorecard_cadence": {
+      "type": "string",
+      "title": "Edit scorecard · cadence",
+      "description": "Score after each edit, or once when the turn ends.",
+      "options": [
+        "each-edit",
+        "turn-end"
+      ],
+      "default": "each-edit"
+    },
+    "plan_scorecard": {
+      "type": "boolean",
+      "title": "Plan scorecard",
+      "description": "Score an approved plan with the judge, as advice for the next step.",
+      "default": false
+    },
+    "priority_review": {
+      "type": "boolean",
+      "title": "Priority review",
+      "description": "Add /prio-review: read-only reviewers rank findings P0 to P3 and give a verdict.",
+      "default": false
+    },
+    "priority_review_min_priority": {
+      "type": "string",
+      "title": "Priority review · min priority",
+      "description": "Lowest priority to report. P3 reports every finding.",
+      "options": [
+        "P0",
+        "P1",
+        "P2",
+        "P3"
+      ],
+      "default": "P3"
+    },
+    "priority_review_max_reviewers": {
+      "type": "number",
+      "title": "Priority review · max reviewers",
+      "description": "Most reviewers in one review, from 1 to 16. Smaller diffs get fewer.",
+      "default": 16
+    },
+    "priority_review_reviewer_model": {
+      "type": "string",
+      "title": "Priority review · reviewer model",
+      "description": "Model the reviewers run on. inherit uses this session's model.",
+      "options": [
+        "inherit",
+        "haiku",
+        "sonnet",
+        "opus"
+      ],
+      "default": "inherit"
+    },
+    "stream_rules": {
+      "type": "boolean",
+      "title": "Stream rules",
+      "description": "Check tool calls against your rule files, and remind the model of a rule its reply broke.",
+      "default": false
+    },
+    "stream_rules_interrupt_mode": {
+      "type": "string",
+      "title": "Stream rules · interrupt mode",
+      "description": "tool-only refuses a tool call that breaks a rule. never only reminds.",
+      "options": [
+        "tool-only",
+        "never"
+      ],
+      "default": "tool-only"
+    },
+    "stream_rules_repeat_mode": {
+      "type": "string",
+      "title": "Stream rules · repeat mode",
+      "description": "A rule fires once per session, or again after the repeat gap.",
+      "options": [
+        "once",
+        "after-gap"
+      ],
+      "default": "once"
+    },
+    "stream_rules_repeat_gap": {
+      "type": "number",
+      "title": "Stream rules · repeat gap",
+      "description": "In after-gap mode, a rule may fire again for an agent this many model requests after it last fired there, from 1 (the next request) to 1000.",
+      "default": 10
+    },
+    "rules_dirs": {
+      "type": "string",
+      "title": "Rules · folders",
+      "description": "Rule folders, separated by commas: relative to the project, or starting with ~/ or /.",
+      "default": ".agents/rules, ~/.agents/rules"
+    },
+    "judged_rules": {
+      "type": "boolean",
+      "title": "Judged rules",
+      "description": "Ask the judge each rule that has a question. A yes becomes a warning.",
+      "default": false
+    },
+    "judged_rules_threshold": {
+      "type": "number",
+      "title": "Judged rules · threshold",
+      "description": "Judge probability at which a rule counts as broken, above 0 and at most 1.",
+      "default": 0.7
+    },
+    "omfg": {
+      "type": "boolean",
+      "title": "/omfg",
+      "description": "Add /omfg: turn a complaint into a rule file once you confirm it.",
+      "default": false
+    },
+    "omfg_rule_dir": {
+      "type": "string",
+      "title": "/omfg · rule folder",
+      "description": "Folder /omfg writes rules to: relative to the project, or starting with ~/ or /.",
+      "default": ".agents/rules"
+    },
+    "model_tuning": {
+      "type": "boolean",
+      "title": "Model tuning",
+      "description": "Add a system prompt section tuned to the model's tier.",
+      "default": false
+    },
+    "model_tuning_weight": {
+      "type": "string",
+      "title": "Model tuning · weight",
+      "description": "auto picks the weight from the model. The others fix it.",
+      "options": [
+        "auto",
+        "light",
+        "medium",
+        "heavy"
+      ],
+      "default": "auto"
+    },
+    "decision_memory": {
+      "type": "boolean",
+      "title": "Decision memory",
+      "description": "Keep the decisions your prompts make, per project, and bring them into new sessions.",
+      "default": false
+    },
+    "decision_memory_extract_model": {
+      "type": "string",
+      "title": "Decision memory · extract model",
+      "description": "Model that extracts and consolidates decisions.",
+      "options": [
+        "haiku",
+        "sonnet",
+        "opus"
+      ],
+      "default": "haiku"
+    },
+    "decision_memory_min_prompt_length": {
+      "type": "number",
+      "title": "Decision memory · min prompt length",
+      "description": "Shortest prompt, in characters, worth reading for decisions.",
+      "default": 16
+    },
+    "decision_memory_consolidate_minutes": {
+      "type": "number",
+      "title": "Decision memory · consolidate minutes",
+      "description": "Minutes between consolidation runs, from 1 to 1440.",
+      "default": 5
+    },
+    "decision_memory_injection_token_limit": {
+      "type": "number",
+      "title": "Decision memory · injection token limit",
+      "description": "Most tokens of decisions added to a new session's prompt.",
+      "default": 15000
+    },
+    "turn_watchdog": {
+      "type": "boolean",
+      "title": "Turn watchdog",
+      "description": "A read-only agent reviews the work after completed turns and leaves notes.",
+      "default": false
+    },
+    "turn_watchdog_interval": {
+      "type": "number",
+      "title": "Watchdog · interval",
+      "description": "Review after every Nth completed turn, from 1 to 100.",
+      "default": 1
+    },
+    "turn_watchdog_model": {
+      "type": "string",
+      "title": "Watchdog · model",
+      "description": "Model the watchdog runs on. inherit uses this session's model.",
+      "options": [
+        "inherit",
+        "haiku",
+        "sonnet",
+        "opus"
+      ],
+      "default": "sonnet"
+    },
+    "turn_watchdog_min_severity": {
+      "type": "string",
+      "title": "Watchdog · min severity",
+      "description": "Lowest severity of note to show.",
+      "options": [
+        "nit",
+        "concern",
+        "blocker"
+      ],
+      "default": "concern"
+    },
+    "turn_watchdog_max_notes": {
+      "type": "number",
+      "title": "Watchdog · max notes",
+      "description": "Most notes below blocker per review, from 1 to 32.",
+      "default": 4
+    },
+    "turn_watchdog_immune_turns": {
+      "type": "number",
+      "title": "Watchdog · immune turns",
+      "description": "Completed turns, after the turn a blocker started, in which a new blocker waits for Claude's next request instead of starting a turn, from 0 to 100.",
+      "default": 3
+    },
+    "subagent_routing": {
+      "type": "boolean",
+      "title": "Subagent routing",
+      "description": "Run the subagent types you choose on an external model. Turns Message Threads off for the session; switching it on mid-session takes effect at the next start.",
+      "default": false
+    },
+    "subagent_routing_explore_route": {
+      "type": "string",
+      "title": "Routing · Explore route",
+      "description": "Provider for Explore agents. claude keeps them on Claude.",
+      "options": [
+        "claude",
+        "minimax",
+        "moonshot",
+        "zai",
+        "deepseek",
+        "openrouter"
+      ],
+      "default": "claude"
+    },
+    "subagent_routing_plan_route": {
+      "type": "string",
+      "title": "Routing · Plan route",
+      "description": "Provider for Plan agents. claude keeps them on Claude.",
+      "options": [
+        "claude",
+        "minimax",
+        "moonshot",
+        "zai",
+        "deepseek",
+        "openrouter"
+      ],
+      "default": "claude"
+    },
+    "subagent_routing_general_route": {
+      "type": "string",
+      "title": "Routing · general route",
+      "description": "Provider for general-purpose agents. claude keeps them on Claude.",
+      "options": [
+        "claude",
+        "minimax",
+        "moonshot",
+        "zai",
+        "deepseek",
+        "openrouter"
+      ],
+      "default": "claude"
+    },
+    "subagent_routing_extra_routes": {
+      "type": "string",
+      "title": "Routing · extra routes",
+      "description": "Other agent types, as type=route pairs separated by commas, such as reviewer=deepseek.",
+      "default": ""
+    },
+    "routes_minimax_model": {
+      "type": "string",
+      "title": "Routes · MiniMax model",
+      "description": "MiniMax model id. Empty uses the pack's default.",
+      "default": ""
+    },
+    "routes_moonshot_model": {
+      "type": "string",
+      "title": "Routes · Moonshot model",
+      "description": "Moonshot (Kimi) model id. Empty uses the pack's default.",
+      "default": ""
+    },
+    "routes_zai_model": {
+      "type": "string",
+      "title": "Routes · Z.ai model",
+      "description": "Z.ai (GLM) model id. Empty uses the pack's default.",
+      "default": ""
+    },
+    "routes_deepseek_model": {
+      "type": "string",
+      "title": "Routes · DeepSeek model",
+      "description": "DeepSeek model id. Empty uses the pack's default.",
+      "default": ""
+    },
+    "routes_openrouter_model": {
+      "type": "string",
+      "title": "Routes · OpenRouter model",
+      "description": "OpenRouter model id. Empty uses the pack's default.",
+      "default": ""
+    },
+    "ask_model": {
+      "type": "boolean",
+      "title": "Ask model",
+      "description": "Add an ask_model tool that puts a question to an external model.",
+      "default": false
+    },
+    "ask_model_default_route": {
+      "type": "string",
+      "title": "Ask model · default route",
+      "description": "Provider ask_model uses when a call names none.",
+      "options": [
+        "minimax",
+        "moonshot",
+        "zai",
+        "deepseek",
+        "openrouter"
+      ],
+      "default": "openrouter"
+    },
+    "loop_guard": {
+      "type": "boolean",
+      "title": "Loop guard",
+      "description": "Refuse a tool call that repeats more times in a row than the limit. It hooks every tool, which turns off WebFetch and WebSearch moving to the background, a served call's live output and Code Mode's wait for a stopped result.",
+      "default": false
+    },
+    "loop_guard_limit": {
+      "type": "number",
+      "title": "Loop guard · limit",
+      "description": "Identical calls in a row allowed before the next is refused, from 1 to 100.",
+      "default": 4
+    },
+    "diagrams": {
+      "type": "boolean",
+      "title": "Diagrams",
+      "description": "Draw d2 and nomnoml diagrams in place, and keep Mermaid out of what you see.",
+      "default": false
+    },
+    "diagrams_default_engine": {
+      "type": "string",
+      "title": "Diagrams · default engine",
+      "description": "The engine the model is asked to use first.",
+      "options": [
+        "d2",
+        "nomnoml"
+      ],
+      "default": "d2"
+    },
+    "diagrams_d2_layout": {
+      "type": "string",
+      "title": "Diagrams · D2 layout",
+      "description": "Layout engine for D2.",
+      "options": [
+        "dagre",
+        "elk"
+      ],
+      "default": "dagre"
+    },
+    "diagrams_d2_theme": {
+      "type": "number",
+      "title": "Diagrams · D2 theme",
+      "description": "D2 theme id. 0 is D2's default theme.",
+      "default": 0
+    },
+    "diagrams_mermaid_policy": {
+      "type": "string",
+      "title": "Diagrams · Mermaid policy",
+      "description": "block refuses Mermaid writes. steer only asks for D2 or nomnoml.",
+      "options": [
+        "block",
+        "steer"
+      ],
+      "default": "block"
+    },
+    "diagrams_mermaid_exempt_paths": {
+      "type": "string",
+      "title": "Diagrams · Mermaid exempt paths",
+      "description": "Paths where Mermaid may be written, separated by commas. Each starts with ~/ or /.",
+      "default": ""
+    },
+    "diagram_check": {
+      "type": "boolean",
+      "title": "Diagram check",
+      "description": "Add a check_diagram tool that reports diagram errors by line. Needs Diagrams on.",
+      "default": false
+    },
+    "diagram_check_written_files": {
+      "type": "boolean",
+      "title": "Diagram check · check written files",
+      "description": "Refuse a write of a .d2 or .nomnoml file that fails the check.",
+      "default": false
+    },
+    "privacy": {
+      "type": "boolean",
+      "title": "Privacy",
+      "description": "Turn off Claude Code analytics and error reporting from now on. Switching it off applies at the next start.",
+      "default": false
+    },
+    "privacy_analytics_off": {
+      "type": "boolean",
+      "title": "Privacy · analytics off",
+      "description": "Set DISABLE_TELEMETRY.",
+      "default": true
+    },
+    "privacy_error_reporting_off": {
+      "type": "boolean",
+      "title": "Privacy · error reporting off",
+      "description": "Set DISABLE_ERROR_REPORTING.",
+      "default": true
+    },
+    "secret_masking": {
+      "type": "boolean",
+      "title": "Secret masking",
+      "description": "Claude sees a name such as $CCMP_AWS_ACCESS_KEY_1 in place of each secret. Shell commands use it as a variable the pack sets, so they run unchanged and auto mode keeps approving them. A command that uses a name past those the pack can set carries the value itself, so it asks and its prompt shows the value. Writing a secret into a file restores the real value, so in auto mode a write outside the project folder asks and its prompt shows the value. Best effort, not a security boundary: another plugin's tool hooks or a shell command can read the value.",
+      "default": false
+    },
+    "secret_masking_extra_patterns": {
+      "type": "string",
+      "title": "Secret masking · extra patterns",
+      "description": "More secret patterns as RE2 regexes, separated by spaces. Write a space as \\s.",
+      "default": ""
+    },
+    "secret_masking_min_length": {
+      "type": "number",
+      "title": "Secret masking · min length",
+      "description": "Shortest value, in characters, that counts as a secret, from 4 to 256.",
+      "default": 8
+    },
+    "secret_masking_show_labels": {
+      "type": "boolean",
+      "title": "Secret masking · show labels",
+      "description": "Name the kind of secret in each variable name, such as AWS_ACCESS_KEY.",
+      "default": true
+    }
+  }
+}

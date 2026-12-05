@@ -1,0 +1,13 @@
+{
+  "name": "cc-modpack",
+  "owner": {
+    "name": "gosuda"
+  },
+  "plugins": [
+    {
+      "name": "cc-modpack",
+      "source": "./"
+    }
+  ],
+  "description": "Claude Code Modpack: one plugin, every feature a switch in /config."
+}

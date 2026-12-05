@@ -1,0 +1,1 @@
+Golden outputs of dstack-reflector's Python surface at commit ec7e529d6e242778f8763b6883acbf16e76cea1e: `python3 -I -B tests/fixtures/judge/dump.py <dstack-reflector>/scripts/codex-reflector.py > tests/fixtures/judge/golden.ts`.
