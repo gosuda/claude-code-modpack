@@ -1,4 +1,5 @@
-import type { EngineInterface, ModelCompleteRequest, ModelCompleteResult, On } from 'claude-code'
+import type { EngineInterface, On } from 'claude-code'
+import { callModel, type ModelCalls } from '../core/calls'
 import { PLUGIN } from '../core/features'
 import type { Enabled, FeatureContext } from '../core/install'
 import type { Outbound } from '../core/outbound'
@@ -67,8 +68,8 @@ type Load = {
   line: Promise<void>
   waiting: number
   consolidating: boolean
-  /** Set once the model calls stop for this load (complete), with why. */
-  halted: string | null
+  /** This load's model calls (core/calls.ts). */
+  readonly calls: ModelCalls
 }
 
 // This load's state, for startDecisionMemory. A reload runs a fresh module.
@@ -88,6 +89,8 @@ let current: Load | null = null
  * blocks a prompt: it leaves a receipt in /modpack.
  */
 export function installDecisionMemory(on: On, settings: Enabled<'decision_memory'>, fellBack: (note: string) => void, ctx: FeatureContext): void {
+  const { calls } = ctx
+  if (calls === undefined) throw new Error('no model calls were set up for this load')
   const load: Load = {
     settings,
     fellBack,
@@ -99,7 +102,7 @@ export function installDecisionMemory(on: On, settings: Enabled<'decision_memory
     line: Promise.resolve(),
     waiting: 0,
     consolidating: false,
-    halted: null,
+    calls,
   }
 
   // validate takes one unmatched prompt.submit hook per module, and Loop guard holds it.
@@ -228,11 +231,10 @@ function observe($: EngineInterface, load: Load, prompt: string): void {
  * It never rejects.
  */
 async function extract($: EngineInterface, load: Load, prompt: string, context: Promise<readonly Row[]>): Promise<void> {
-  if (load.halted !== null) return
   try {
     const sent = load.outbound.redact(prompt)
     const [root, session, rows] = await Promise.all([$.session.root(), $.session.id(), context])
-    const reply = await complete($, load, {
+    const reply = await callModel($, load.calls, {
       model: load.settings.extractModel,
       system: EXTRACT_SYSTEM,
       prompt: extractionInput(sent, rows),
@@ -240,6 +242,7 @@ async function extract($: EngineInterface, load: Load, prompt: string, context: 
       maxTokens: 2048,
       effort: 'low',
       timeoutMs: EXTRACT_MS,
+      description: 'Decision memory: read a prompt',
     })
     if (reply.kind === 'failed') {
       load.fellBack('a prompt was not read for decisions: ' + reply.reason)
@@ -275,7 +278,7 @@ async function contextRows($: EngineInterface, outbound: Outbound): Promise<read
 
 /** Runs a consolidation when one is due and this load runs none. It never rejects. */
 async function consolidateIfDue($: EngineInterface, load: Load): Promise<void> {
-  if (load.consolidating || load.halted !== null) return
+  if (load.consolidating) return
   load.consolidating = true
   try {
     await consolidate($, load)
@@ -313,7 +316,7 @@ async function consolidate($: EngineInterface, load: Load): Promise<void> {
     load.fellBack('a consolidation was skipped: ' + oneLine(error))
     return
   }
-  const reply = await complete($, load, {
+  const reply = await callModel($, load.calls, {
     model: load.settings.extractModel,
     system: CONSOLIDATE_SYSTEM,
     prompt: input,
@@ -321,6 +324,7 @@ async function consolidate($: EngineInterface, load: Load): Promise<void> {
     maxTokens: 16_384,
     effort: 'medium',
     timeoutMs: CONSOLIDATE_MS,
+    description: 'Decision memory: merge the decisions',
   })
   const outcome = reply.kind === 'text' ? readConsolidation(reply.text, basis.decisions) : { kind: 'refused' as const, reason: reply.reason }
   const at = await $.clock.now()
@@ -415,47 +419,6 @@ function missed(updated: Exclude<Updated<unknown>, { readonly kind: 'done' }>): 
       return 'other sessions kept changing the record'
     default: {
       const unknown: never = updated
-      return unknown
-    }
-  }
-}
-
-/**
- * One model call: its text, or why there is none. Claude Code 2.1.337
- * answered every plugin model call with HTTP 429 while
- * CLAUDE_CODE_ATTRIBUTION_HEADER was 0, which a person's settings can set.
- * So a 429 under that setting stops this load's model calls, with a receipt
- * that names it: the feature reports unavailable and makes no call.
- */
-async function complete(
-  $: EngineInterface,
-  load: Load,
-  request: ModelCompleteRequest,
-): Promise<{ readonly kind: 'text'; readonly text: string } | { readonly kind: 'failed'; readonly reason: string }> {
-  if (load.halted !== null) return { kind: 'failed', reason: load.halted }
-  const reply = await $.model.complete(request)
-  if (reply.isAnswered) return { kind: 'text', text: reply.text }
-  if (reply.reason === 'api-error' && reply.status === 429) {
-    const header = await $.env.get('CLAUDE_CODE_ATTRIBUTION_HEADER').catch(() => undefined)
-    if (header === '0') {
-      load.halted = 'Claude Code answered HTTP 429 while CLAUDE_CODE_ATTRIBUTION_HEADER is 0, so Decision memory makes no more model calls until it reloads'
-      load.fellBack(load.halted)
-    }
-  }
-  return { kind: 'failed', reason: unanswered(reply) }
-}
-
-/** Why a model call gave no text. */
-function unanswered(reply: Exclude<ModelCompleteResult, { readonly isAnswered: true }>): string {
-  switch (reply.reason) {
-    case 'api-error':
-      return 'the model call failed (' + reply.error + (reply.status === null ? '' : ', HTTP ' + reply.status) + ')'
-    case 'empty-reply':
-      return 'the model gave no text'
-    case 'aborted':
-      return 'the model call ran out of time'
-    default: {
-      const unknown: never = reply
       return unknown
     }
   }

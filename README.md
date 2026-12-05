@@ -18,7 +18,7 @@ Claude Code Modpack (`cc-modpack`) adds 17 features to Claude Code: judge review
 - **One menu.** Each switch and its settings are `/config` rows. A value the pack cannot use is refused there, with the reason.
 - **One way out.** Every text a feature sends passes one outbound gate, which replaces the pack's keys and known key formats with a `REDACTED` marker.
 - **No borrowed identity.** A request to the judge or a provider carries the key you set, never Claude Code's credentials, and the user-agent `cc-modpack/0.1.0`.
-- **Checked.** `scripts/verify.sh` passes 565 tests in 24 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
+- **Checked.** `scripts/verify.sh` passes 574 tests in 25 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
 
 ```text
 /config      # type cc-modpack, select "Diagrams · cc-modpack", press Space, then Esc
@@ -265,7 +265,7 @@ Judged rules:
 
 ### Plugin model calls and CLAUDE_CODE_ATTRIBUTION_HEADER
 
-In Claude Code 2.1.337, with `CLAUDE_CODE_ATTRIBUTION_HEADER=0` set, every plugin model call gets HTTP 429. Decision memory and /omfg then cannot run, and `/modpack` warns. The pack never changes that setting.
+In Claude Code 2.1.337, while `CLAUDE_CODE_ATTRIBUTION_HEADER` is off (`0`, `false`, `no` or `off`), the API refuses a plugin's direct model calls with HTTP 429, and agents still answer. So under that setting Decision memory and /omfg make each model call as a background agent of the pack's own: one type per model, `cc-modpack:model-call-<n>`, with one turn and none of the session's tools (in an interactive session Claude Code adds two of its own: SubagentHandback, which hands the reply back, and advisor). The model is never offered these types, and each reply goes to the feature, never into the conversation. While a call runs, Claude Code's status line can read "Waiting for 1 background agent to finish". An agent's request also carries Claude Code's own agent instructions, so each call sends more tokens than a direct one. `/modpack` says when this applies. The pack never changes the setting.
 
 ### Subagent routing
 
@@ -407,7 +407,7 @@ scripts/verify.sh
 
 `scripts/verify.sh` is the gate. It needs `claude`, `bun`, `sha256sum` and a `grep` with `-P` (GNU grep), and it fetches TypeScript 5.9.3 through `bunx`. It was run on Linux only. A fresh clone also needs `tmux`: `.claude-plugin/types/` is not in git, and only an interactive `claude --plugin-dir` load lays those types, so the script starts one in a private tmux server. Each `claude` run gets a throwaway config folder, so the script never reads or writes your own settings.
 
-It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 565 tests in 24 files.
+It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 574 tests in 25 files.
 
 To try your working copy, start `claude --plugin-dir <path to your clone>`. It loads the pack from disk for that session. An interactive load also lays Claude Code's plugin types in `.claude-plugin/types/`, which `tsc` needs.
 
