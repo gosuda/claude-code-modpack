@@ -173,12 +173,15 @@ test('a review is due at each interval-th answered main-loop turn, and an interr
 
 test('the channel table: a nit is a toast, a concern a row, a blocker a prompt outside the cooldown and the interrupt', () => {
   const table = (cadence: Cadence) => (['nit', 'concern', 'blocker'] as const).map((severity) => cadence.channel(severity))
-  const cadence = new Cadence(1, 2)
+  const cadence = new Cadence(1, 1)
   expect(table(cadence)).toEqual(['toast', 'row', 'prompt'])
   cadence.blockerSent()
   expect(table(cadence)).toEqual(['toast', 'row', 'row'])
-  // The blocker's own turn is not counted, but it is one turn of the cooldown.
+  // The blocker's own turn starts no review and does not count toward the cooldown.
   expect(cadence.mainTurn('answer')).toBe(false)
+  expect(table(cadence)).toEqual(['toast', 'row', 'row'])
+  // The one immune turn.
+  expect(cadence.mainTurn('answer')).toBe(true)
   expect(table(cadence)).toEqual(['toast', 'row', 'row'])
   expect(cadence.mainTurn('answer')).toBe(true)
   expect(table(cadence)).toEqual(['toast', 'row', 'prompt'])
@@ -190,6 +193,23 @@ test('the channel table: a nit is a toast, a concern a row, a blocker a prompt o
   cadence.blockerDropped()
   expect(table(cadence)).toEqual(['toast', 'row', 'prompt'])
   expect(cadence.mainTurn('answer')).toBe(true)
+})
+
+test('immune turns: at interval 1, a blocker after a blocker first starts a turn in the review after answered turn immuneTurns + 2, so each value differs', () => {
+  // Turn 0 sends a blocker, turn 1 is its own, and turns 2 to 7 each end with a review that finds a blocker. R is a row, P a prompt.
+  const expected: Readonly<Record<number, string>> = { 0: 'PPPPPP', 1: 'RPPPPP', 2: 'RRPPPP', 3: 'RRRPPP', 4: 'RRRRPP', 5: 'RRRRRP' }
+  for (const [immune, channels] of Object.entries(expected)) {
+    const cadence = new Cadence(1, Number(immune))
+    expect(cadence.mainTurn('answer')).toBe(true)
+    cadence.blockerSent()
+    expect(cadence.mainTurn('answer')).toBe(false)
+    let seen = ''
+    for (let turn = 2; turn <= 7; turn += 1) {
+      expect(cadence.mainTurn('answer')).toBe(true)
+      seen += cadence.channel('blocker') === 'prompt' ? 'P' : 'R'
+    }
+    expect(seen, 'immune turns ' + immune).toBe(channels)
+  }
 })
 
 test('property: the watchdog never reviews its way into a loop', () => {

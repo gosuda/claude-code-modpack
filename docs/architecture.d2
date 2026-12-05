@@ -1,0 +1,51 @@
+# The register.ts flow: what runs when Claude Code loads the pack.
+# Drawn with d2 0.10.1: d2 --layout elk docs/architecture.d2 docs/images/architecture.svg
+direction: down
+
+options: "Options\nuser settings, --settings or managed settings\n(/config rows; keys from /plugin configure)"
+
+parse: "parse\nValibot checks each option;\na refused value uses its default"
+
+install: "install\nin feature-table order,\neach feature in its own try"
+
+features: "Switched-on features, in table order" {
+  grid-columns: 3
+  grid-rows: 6
+  grid-gap: 6
+  f01: "Stop gate\n(first: outermost)"
+  f02: Edit scorecard
+  f03: Plan scorecard
+  f04: Priority review
+  f05: Stream rules
+  f06: Judged rules
+  f07: /omfg
+  f08: Model tuning
+  f09: Decision memory
+  f10: Turn watchdog
+  f11: Subagent routing
+  f12: Ask model
+  f13: Loop guard
+  f14: Diagrams
+  f15: Diagram check
+  f16: Privacy
+  f17: "Secret masking\n(last: innermost)"
+}
+
+gui: "/config rows, /modpack,\ntool hiding"
+
+outbound: "Outbound gate\n1. the pack's own keys: redacted\n2. Secret masking's names in place of secrets\n3. known key formats: redacted"
+
+judge: "Judge\nTypeSafe or OpenRouter"
+routes: "Routes\nMiniMax, Moonshot, Z.ai,\nDeepSeek, OpenRouter"
+claude: "Claude\nthe pack's own model calls\nand agents"
+
+options -> parse
+parse -> install: config
+parse -> gui: "option\nproblems"
+install -> features
+features -> gui: fallbacks and failures
+features -> outbound: each text the pack sends
+features.f17 -> outbound: maskWith {style.stroke-dash: 3}
+outbound -> judge
+outbound -> routes
+outbound -> claude

@@ -1,3 +1,6 @@
+// Loop guard's behaviour follows dalgona's loop guard rule (docs/dal/spec/approvals.md),
+// reimplemented from the document; no dalgona code is copied.
+
 /** The most agents (the main loop and each subagent) whose streaks are kept; the one seen longest ago goes first. */
 export const MAX_AGENTS = 32
 /** The most distinct calls counted per agent; the one counted longest ago goes first. */

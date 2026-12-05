@@ -32,9 +32,9 @@ import { startTurnWatchdog } from '../features/turn-watchdog'
 export async function startFeatures($: EngineInterface, config: ModpackConfig, receipts: Receipts): Promise<void> {
   await Promise.all([
     // Each feature with start work adds its line here.
-    startOne(config, receipts, 'decision_memory', (settings, fellBack, note) => startDecisionMemory($, settings, fellBack, note)),
-    startOne(config, receipts, 'priority_review', (settings) => startPriorityReview($, settings)),
+    startOne(config, receipts, 'priority_review', (settings) => startPriorityReview($, settings, config.secret_masking.enabled)),
     startOne(config, receipts, 'omfg', () => startOmfg($)),
+    startOne(config, receipts, 'decision_memory', (settings, fellBack, note) => startDecisionMemory($, settings, fellBack, note)),
     startOne(config, receipts, 'turn_watchdog', (settings, fellBack) => startTurnWatchdog($, settings, fellBack)),
     startOne(config, receipts, 'subagent_routing', (settings, fellBack, note) => startSubagentRouting($, settings, fellBack, note)),
     startOne(config, receipts, 'ask_model', (settings, fellBack) => startAskModel($, settings, fellBack)),

@@ -119,8 +119,6 @@ function featureRow(isOn: boolean, standing: Standing): string {
       const more = standing.dropped > 0 ? ' (and ' + standing.dropped + ' later notes)' : ''
       return head + ', fell back: ' + standing.fallbacks.join('; ') + more
     }
-    case 'not-built':
-      return 'on, not built yet'
     case 'failed':
       return 'failed: ' + standing.reason
     default: {
@@ -149,6 +147,19 @@ function table(rows: readonly (readonly [string, string])[]): string[] {
   return rows.map(([name, value]) => '  ' + name.padEnd(width) + value)
 }
 
+/**
+ * A warning while CLAUDE_CODE_ATTRIBUTION_HEADER is 0 and a feature that calls
+ * $.model.complete is on: Claude Code 2.1.337 then answered every plugin model
+ * call with HTTP 429. The setting is the person's; the pack never changes it.
+ */
+function attributionWarning(header: string | undefined, config: ModpackConfig): string | undefined {
+  if (header !== '0') return undefined
+  const blocked = FEATURES.filter((feature) => (feature.id === 'decision_memory' || feature.id === 'omfg') && config[feature.id].enabled)
+  if (blocked.length === 0) return undefined
+  const names = blocked.map((feature) => feature.label).join(' and ')
+  return 'CLAUDE_CODE_ATTRIBUTION_HEADER is 0: in Claude Code 2.1.337 plugin model calls then fail with HTTP 429, so ' + names + ' cannot run'
+}
+
 const PluginConfigs = v.object({ pluginConfigs: v.record(v.string(), v.unknown()) })
 const SETTINGS_FILES = { project: '.claude/settings.json', local: '.claude/settings.local.json' } as const
 
@@ -173,11 +184,12 @@ async function strayOptions($: EngineInterface, source: keyof typeof SETTINGS_FI
 
 async function status($: EngineInterface, options: PluginOptions, parsed: ParseResult, receipts: Receipts): Promise<string> {
   const { config, issues } = parsed
-  const [telemetry, errorReporting, modelCalls, codeMode, plugins, project, local] = await Promise.all([
+  const [telemetry, errorReporting, modelCalls, codeMode, attribution, plugins, project, local] = await Promise.all([
     $.env.get('DISABLE_TELEMETRY'),
     $.env.get('DISABLE_ERROR_REPORTING'),
     $.env.get('DISABLE_NON_ESSENTIAL_MODEL_CALLS'),
     $.env.get('CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'),
+    $.env.get('CLAUDE_CODE_ATTRIBUTION_HEADER'),
     $.state.get({ plugin: 'engine', key: 'plugins' }),
     strayOptions($, 'project'),
     strayOptions($, 'local'),
@@ -208,7 +220,7 @@ async function status($: EngineInterface, options: PluginOptions, parsed: ParseR
   // The engine does not tell a plugin whether Code Mode is in effect.
   lines.push('  The Code Mode row shows the variable, not this session: claude -p runs without Code Mode whatever it says.')
 
-  const warnings = [project, local].flatMap((line) => (line === undefined ? [] : [line]))
+  const warnings = [project, local, attributionWarning(attribution, config)].flatMap((line) => (line === undefined ? [] : [line]))
   if (warnings.length > 0) lines.push('', 'Warnings', ...warnings.map((line) => '  ' + line))
 
   lines.push('', issues.length === 0 ? 'No option problems.' : 'Option problems (each uses its default)')

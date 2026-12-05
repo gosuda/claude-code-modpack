@@ -5,6 +5,7 @@ import { hiddenTools, install, type FeatureContext, type FeatureModules } from '
 import { Outbound } from '../hooks/core/outbound'
 import { Receipts } from '../hooks/core/receipts'
 import { installAskModel } from '../hooks/features/ask-model'
+import { modulesOf } from './fixtures/modules'
 
 const TOOL = 'mcp__cc-modpack__ask_model'
 // Fake keys: every request in this file goes to the fake provider below.
@@ -236,7 +237,7 @@ test('without provider routes in the install context, Ask model fails at install
   const { config } = parse(ON)
   const receipts = new Receipts()
   const ctx: FeatureContext = { outbound: new Outbound(ON), ownKeys: [] }
-  const modules: FeatureModules = { ask_model: { tools: ['ask_model'], install: (settings, fellBack, given) => installAskModel(on, settings, fellBack, given) } }
+  const modules: FeatureModules = { ...modulesOf(), ask_model: { tools: ['ask_model'], install: (settings, fellBack, given) => installAskModel(on, settings, fellBack, given) } }
   install(config, modules, receipts, ctx)
   expect(receipts.standing('ask_model')).toEqual({ kind: 'failed', reason: 'the install context has no provider routes' })
   expect([...hiddenTools(config, modules, receipts)]).toEqual(['ask_model'])

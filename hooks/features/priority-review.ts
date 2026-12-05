@@ -5,6 +5,7 @@ import type { Outbound } from '../core/outbound'
 import { oneLine } from '../core/receipts'
 import {
   headline,
+  MASKED_REVIEWER_PROMPT,
   nothingText,
   parseDiff,
   readArgs,
@@ -100,12 +101,17 @@ export function installPriorityReview(on: On, settings: Enabled<'priority_review
   ).catch(($, e, next) => next(e))
 }
 
-/** Registers the reviewer type, review_submit and /prio-review. A name the engine changed stops the feature, as nothing could start or serve it. */
-export async function startPriorityReview($: EngineInterface, settings: Enabled<'priority_review'>): Promise<void> {
+/**
+ * Registers the reviewer type, review_submit and /prio-review. A name the
+ * engine changed stops the feature, as nothing could start or serve it.
+ * `isMasking` says whether Secret masking is on, so the reviewer's prompt
+ * explains the names it shows.
+ */
+export async function startPriorityReview($: EngineInterface, settings: Enabled<'priority_review'>, isMasking: boolean): Promise<void> {
   const { agent } = await $.agent.register({
     name: AGENT,
     description: 'Reviews one share of a code change for /prio-review and submits findings ranked P0 to P3 with review_submit. Only /prio-review starts it.',
-    prompt: REVIEWER_PROMPT,
+    prompt: isMasking ? MASKED_REVIEWER_PROMPT : REVIEWER_PROMPT,
     tools: ['Read', 'Grep', 'Glob', TOOL],
     model: settings.reviewerModel,
   })

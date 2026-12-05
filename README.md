@@ -2,9 +2,7 @@ Unofficial; not affiliated with Anthropic.
 
 # Claude Code Modpack
 
-Claude Code Modpack is one plugin that adds judge reviews, rules, external models for subagents, secret masking, a loop guard, diagrams and privacy settings to Claude Code. Each feature is an on/off row in Claude Code's own `/config` menu, with its settings beside it.
-
-Status: under construction. Loop guard, Secret masking, Model tuning and Privacy are built. The other switches are in place, and `/modpack` shows them as not built yet.
+Claude Code Modpack is one plugin that adds judge reviews, rules, external models for subagents, secret masking, a loop guard, diagrams and privacy settings to Claude Code, each an on/off row in Claude Code's own `/config` menu.
 
 ## Install
 
@@ -24,6 +22,46 @@ claude plugin install cc-modpack --marketplace gosuda/claude-code-modpack
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `gosuda/claude-code-modpack`, then Add plugin.
 
+## Switch features on
+
+Every feature is off until you switch it on. Several features send text off your machine or cost money, so each one waits for your opt-in.
+
+Open `/config` and type `cc-modpack` in its search box. Each feature is one row, and its settings show below it while it is on. Diagram check's row shows once Diagrams is on. A change reloads the pack at once. A value the pack cannot use is refused, and the menu says why.
+
+![The /config menu searched for cc-modpack: 16 switch rows, with Loop guard, Privacy and Secret masking on and their settings rows shown below them](docs/images/config.png)
+
+Then run `/modpack`. It shows each feature as off, on or failed, with what it fell back on. It also shows which keys are set (never their values), the environment variables the pack reads, and each option it refused.
+
+![The output of /modpack: the Features table, the Keys table with every key not set, the Session and Environment tables, and "No option problems."](docs/images/modpack.png)
+
+The screenshots show Claude Code 2.1.337 in a throwaway config folder that was never logged in.
+
+## The switches
+
+"Sends" is the text a feature sends beyond Claude Code's own requests, and where it goes. Each such text passes the pack's outbound gate first (see [Privacy](#privacy)). "Costs" is what a feature can add to a bill: the judge and the providers bill their own calls, and Claude usage counts against your Claude plan or API account.
+
+| Switch | What it does | Sends | Costs | Needs |
+|---|---|---|---|---|
+| Stop gate | The judge reviews Claude's last reply when Claude stops, and a clear defect blocks that stop once | The reply, to the judge | Judge calls | A judge key |
+| Edit scorecard | The judge scores each edit, and the scorecard reaches Claude as advice | Each change, to the judge | Judge calls | A judge key |
+| Plan scorecard | The judge scores an approved plan, as advice for the next step | The plan, to the judge | Judge calls | A judge key |
+| Priority review | `/prio-review [base]` runs 1 to 16 read-only reviewers that rank findings P0 to P3 and give a verdict | The change, to Claude reviewer agents | Claude usage | git |
+| Stream rules | Checks tool calls against your rule files, and reminds Claude of a rule its reply broke | Nothing | None | Rule files |
+| Judged rules | Asks the judge each rule that has a question; a yes becomes a warning | The reply and each edit, to the judge | Judge calls | Rule files, a judge key |
+| /omfg | `/omfg <complaint>` turns a complaint into a rule file once you confirm it | The complaint and recent conversation, to Claude | Claude usage | Nothing |
+| Model tuning | Adds a system prompt section tuned to the model's tier | Nothing of yours | Prompt tokens | Nothing |
+| Decision memory | Keeps the decisions your prompts make, per project, and brings them into new sessions | Each prompt, to Claude | Claude usage; prompt tokens | Nothing |
+| Turn watchdog | A read-only agent reviews the work after completed turns and leaves notes | Recent turns, to a Claude agent | Claude usage | Nothing |
+| Subagent routing | Runs the agent types you choose on an external model | Those agents' requests, to the provider | Provider calls | A key per provider |
+| Ask model | Adds `ask_model`, which puts one question to an external model | The question, to the provider | Provider calls | A key per provider |
+| Loop guard | Refuses a tool call that repeats more times in a row than the limit | Nothing | None | Nothing |
+| Diagrams | Draws `d2` and `nomnoml` fences in place, and keeps Mermaid out of what you see | Nothing | Prompt tokens; a redraw turn when Claude writes Mermaid | `d2` on your PATH, for D2 |
+| Diagram check | Adds `check_diagram`, which reports diagram errors by line | Nothing | None | Diagrams on; `d2`, for D2 |
+| Privacy | Turns off Claude Code's analytics and error reporting | Nothing | None | Nothing |
+| Secret masking | Claude sees a variable name in place of each secret | Nothing | None | Nothing |
+
+A judge key is the TypeSafe key, or the OpenRouter key with `Judge · backend` set to `openrouter`.
+
 ## Keys
 
 Judge reviews and external models need API keys. Enter them on the pack's options screen, which lists the keys first. Claude Code shows that screen when you install the pack, and this line opens it again:
@@ -32,23 +70,96 @@ Judge reviews and external models need API keys. Enter them on the pack's option
 /plugin configure cc-modpack@cc-modpack
 ```
 
+![The top of the /plugin configure dialog for cc-modpack: the six key fields come first, and the first one's title reads "TypeSafe key · enter keys here, change the rest in /config"](docs/images/configure.png)
+
 Change every other setting in `/config`, not on that screen. The screen skips the pack's checks, and it saves every value it shows into your user settings, defaults included. Then run `/modpack`. It shows which keys are set, never their values, and lists each option the pack refused. A refused option uses its default, and its `/config` row is marked as refused.
 
 Keys go to Claude Code's secure storage, never to `settings.json`.
 
-## Use
+| Key | Used by |
+|---|---|
+| TypeSafe | The judge, with `Judge · backend` set to `typesafe` (the default) |
+| OpenRouter | The judge, with `Judge · backend` set to `openrouter`; the `openrouter` route |
+| MiniMax, Moonshot, Z.ai, DeepSeek | That provider's route, for Subagent routing and Ask model |
 
-Every feature is off until you switch it on in `/config`. Several features send text off your machine or cost money, so each one waits for your opt-in.
+## The pack's own rule
 
-The pack never polls any vendor's usage or quota endpoint, never reuses another CLI's OAuth token, and never spoofs a client identity.
+The pack never polls any vendor's usage or quota endpoint, never reuses another tool's OAuth token, and never spoofs a client identity. A request to a provider carries that provider's key, set by you, and the user-agent `cc-modpack/0.1.0`. Claude Code's own credentials never leave with it.
 
 ## Stop gate
 
 Stop gate has the judge review Claude's last reply each time Claude stops. When the review finds a clear defect (a FAIL, with a defect probability of 0.9 or more), the gate blocks that stop once, and Claude goes on with the scorecard. The next stop in that chain is not reviewed. A PASS or an UNCERTAIN lets the stop through, and a toast shows the verdict.
 
-The judge is TypeSafe, or TypeSafe's model through OpenRouter (`Judge · backend`). The reply leaves your machine for that service through the pack's outbound gate, which replaces the pack's own keys and known key formats, and with Secret masking on puts each secret's name in place of its value.
+The judge is TypeSafe, or TypeSafe's model through OpenRouter (`Judge · backend`). The reply leaves your machine for that service through the pack's outbound gate (see [Privacy](#privacy)).
 
 A judge failure never blocks. With no key, an HTTP error, a malformed answer or a timeout, the stop goes through, a toast says "review skipped" and why, and `/modpack` keeps the cause. A review waits at most 90 seconds. If you interrupt Claude while a review runs, the wait ends at once and the stop goes through unreviewed. After an HTTP 401 or 403 the judge sends nothing more until the pack reloads.
+
+## Edit scorecard and Plan scorecard
+
+- Each reviews a call after it ran and never blocks it. A FAIL or UNCERTAIN scorecard reaches Claude as the call's context. Every outcome shows you a notice row.
+- Edit scorecard holds an edit's result at most 8 seconds for its scorecard. A later one reaches Claude with its next request. With the `turn-end` cadence, each file gets one review when the turn ends.
+- Plan scorecard reads the plan from ExitPlanMode's result, or from the `.md` file in `~/.claude/plans` that the result names.
+- With both on, a plan file is judged twice: as a write, then as a plan.
+- A judge failure never blocks: the call keeps its result, and the notice says why.
+
+## Priority review
+
+- `/prio-review [base]` reads the change with git: with a base, from its merge base with HEAD to the working tree; without one, the uncommitted changes.
+- It shares the changed files among 1 to 16 reviewers by the size of the change, up to `Priority review · max reviewers`. They run as read-only background agents on `Priority review · reviewer model`.
+- Only `/prio-review` starts a reviewer, and one review runs at a time.
+- When the last reviewer reports, the findings merge into one verdict. You get a summary and a toast, and the whole report joins the conversation for Claude's next request.
+
+## Stream rules and Judged rules
+
+Both read rule files in omp's format: Markdown with a YAML frontmatter, in `.agents/rules` and `~/.agents/rules` (`Rules · folders`).
+
+- The frontmatter must be a strict YAML subset. A file outside it is skipped, and `/modpack` lists it with its line and reason.
+- Conditions are RE2 patterns, so a match takes linear time. A pattern RE2 cannot compile, such as a lookaround, skips the file. `astCondition` is not supported.
+- The pack reads the folders again at each session start and when a rule file in them changes.
+
+Stream rules:
+
+- A tool call that matches a rule is refused with the rule's text (`tool-only`), or gets the text as context (`never`). With Code Mode on, a refusal becomes the script's thrown error.
+- A reply is never interrupted. A rule that the reply's text broke reaches Claude as a reminder with its next request.
+- A plugin's own calls are not checked. What a rule has fired resets when the pack reloads.
+
+Judged rules:
+
+- The judge gets each rule's question about the turn's answer, and about each edit after it ran. A yes at or above `Judged rules · threshold` becomes a warning Claude reads with its next request, and a notice you see at once. Nothing is held or rewritten.
+- Reasoning and other tool calls are not judged.
+- A judge failure never blocks. You see each cause once per load, and `/modpack` keeps it.
+
+## /omfg
+
+- `/omfg <complaint>` has the session's model draft one rule from the complaint and the recent conversation. A draft that does not read back as a rule goes back to the model with the reason, up to three times.
+- You see the rule file in a question: save it, cancel, or type a change under Other, which makes a new draft. Only Save writes. An existing file is replaced only after a second question.
+- Under `claude -p` no one can answer, so nothing is written and the draft is shown.
+- A saved rule applies only while Stream rules or Judged rules, whichever reads its kind, is on.
+
+## Model tuning
+
+- The section's text depends on the model's tier and `Model tuning · weight`: at most 700, 1,600 or 3,000 characters.
+- The text stays the same for each model, so the prompt cache holds.
+- A routed agent gets its routed model's text, at the `auto` weight, from Subagent routing, whether Model tuning is on or off.
+
+## Decision memory
+
+- Each prompt you type, once it is in the session, goes to the extraction model (`Decision memory · extract model`, haiku by default) with the words just before it. A prompt shorter than `Decision memory · min prompt length` is skipped. Each decision the model finds must quote your prompt exactly.
+- New decisions wait in a per-project store until a consolidation folds them into the list, every `Decision memory · consolidate minutes`.
+- A new session gets the list as a system prompt section, up to `Decision memory · injection token limit` (15,000 tokens by default). The section stays the same for the whole session, so a new decision shows after the next start or reload.
+- `/decisions` lists the decisions and deletes one.
+
+## Turn watchdog
+
+- After every `Watchdog · interval` completed turns of the main conversation, a read-only agent (Read, Grep, Glob) reviews the turns since its last review, on `Watchdog · model`.
+- It reads your guidance from `WATCHDOG.md` and `.claude/WATCHDOG.md` in each folder from the project root down to the working folder.
+- A guard drops empty and "looks good" notes, repeats, and notes below `Watchdog · min severity`. It keeps at most `Watchdog · max notes` below blocker. A nit is a toast. A concern is a note Claude reads with its next request. A blocker is a prompt that starts a turn.
+- For `Watchdog · immune turns` completed turns after the turn a blocker started, a new blocker waits for Claude's next request instead.
+- Three failed reviews in a row stop the watchdog until the pack reloads.
+
+## Plugin model calls and CLAUDE_CODE_ATTRIBUTION_HEADER
+
+In Claude Code 2.1.337, with `CLAUDE_CODE_ATTRIBUTION_HEADER=0` set, every plugin model call gets HTTP 429. Decision memory and /omfg then cannot run, and `/modpack` warns. The pack never changes that setting.
 
 ## Subagent routing
 
@@ -62,7 +173,7 @@ When Claude starts an agent of a routed type, the pack sets the agent's model to
   - With Privacy off, Claude Code notices the missing verdict at a routed agent's first action and checks each later action itself, with separate requests to Claude, so nothing asks. Those requests carry the agent's actions to Anthropic.
   - With Privacy on, Claude Code has no check of its own to fall back on, so each action of a routed agent asks: "Auto mode can't check actions in this session, so this one needs your approval". The prompt names the agent's type and shows the agent's own one-line summary of the action, and its default answer is No. A step that wrote a secret into a file asked with its summary alone; the key was nowhere on screen.
   - With Code Mode off, these prompts were not seen. There, a Bash command shows a secret as its `$CCMP_` name, but an Edit or Write that puts a secret into a file can show the value in its diff (see Secret masking).
-- **The review at an agent's end.** When a routed agent ends, auto mode can send one more request on its model, asking Anthropic's server to review the agent's work. The pack answers it with an empty reply and sends nothing on; Claude Code then checks the work with a request of its own to Claude, with Privacy on or off.
+- **The review at an agent's end.** When a routed agent ends, auto mode can send one more request on its model, asking Anthropic's server to review the agent's work. The pack answers it with an empty reply and sends nothing on. Just before it, Claude Code sends the provider a token count of the word "foo". Claude Code then checks the work with a request of its own to Claude, with Privacy on or off.
 - **Tuning text.** A routed request's system prompt ends with the routed model's text from Model tuning's table. MiniMax-M4, MiniMax's default here, and `deepseek-flash` get none: the source of that table tunes only MiniMax's M2 and M3 series, and DeepSeek ids that carry a v or r version.
 
 No run has used a real provider key yet. Each route was checked against a local stand-in for the provider.
@@ -79,23 +190,36 @@ Outside auto mode, Claude Code asks before each `ask_model` call: a plugin tool 
 
 Loop guard refuses a tool call when the same agent has just made that exact call `limit` times in a row (4 by default), and tells the model to change its approach. A new prompt, or a successful call of another kind, starts the count again.
 
-Loop guard hooks every tool. Claude Code's plugin types say that a hook that may match a tool, even one that only passes the call on, turns off for that tool a web fetch's or web search's move to the background, a served call's live output, and Code Mode's wait for a stopped result. The `tool.run` event's doc in `.claude-plugin/types/claude-code/index.d.ts` says so, and says the same holds at `tool.call` (line 5895 in the types Claude Code 2.1.337 laid). So, by the types, those three stay off for every tool while Loop guard is on. No live run has observed this: Claude Code 2.1.337 ran no WebFetch on the main thread.
+Loop guard hooks every tool. Claude Code's plugin types say that a hook that may match a tool, even one that only passes the call on, turns off for that tool a web fetch's or web search's move to the background, a served call's live output, and Code Mode's wait for a stopped result. The `tool.run` event's doc in `.claude-plugin/types/claude-code/index.d.ts`, as Claude Code 2.1.337 lays it, says so for `tool.run` and `tool.call`. So, by the types, those three stay off for every tool while Loop guard is on. No live run has observed this: Claude Code 2.1.337 ran no WebFetch on the main thread.
 
 ## Secret masking
 
-Secret masking hides keys and tokens from Claude. Each one becomes the name of an environment variable, such as `$CCMP_AWS_ACCESS_KEY_1` (or `$CCMP_1` with labels off), and the pack sets that variable to the real value. It masks every row the conversation keeps: prompts, `!` output, Claude's replies, tool results, attachments, hook context, notes, compaction summaries, notices and the message queue's record. It cannot change the record of a tool call, which Claude Code keeps as the call was made.
+Secret masking hides keys and tokens from Claude. Each one becomes the name of an environment variable, such as `$CCMP_AWS_ACCESS_KEY_1` (or `$CCMP_1` with labels off), and the pack sets that variable to the real value.
+
+### Where the real value can still show
+
+- **On screen, for a file write outside the project folder.** Edit, Write and NotebookEdit get the real value written into the file's content, never into its path. In auto mode, such a write inside the project folder runs without asking, whether Claude calls the tool or a script does. One outside the project folder asks, and the diff in its prompt shows the value.
+- **On screen, for a name past the pool.** The pack can set four names per kind of secret, one per pack key, and 32 without a label. A command that uses a name past those carries the value in an `export` line, so in auto mode it asks and its prompt shows the value; `/modpack` says so.
+- **In `claude -p` output.** When a Write that restores a secret is refused at its approval step, the stream-json output carries the real value: `result.permission_denials` holds the refused call's input. The transcript does not.
+- **In the transcript, for a command a Code Mode script builds from an unmasked value.** It runs with the value in it, and the transcript keeps the script's calls as Claude Code recorded them, value included (see With Code Mode on, below).
+
+Everywhere else, Claude and its prompts show the name:
 
 - Shell commands run as Claude wrote them. The shell expands the name, and what the command prints is masked as Bash returns it. In auto mode the classifier judges the command as written, so it runs without a prompt that shows the key.
 - Outside auto mode, Claude Code asks before any Bash command that reads a variable, and no allow rule covers that ask. So each command that uses a `$CCMP_` name asks, and its prompt shows the name, not the key. `claude -p` without auto mode refuses such a command.
-- Edit, Write and NotebookEdit get the real value written into the file's content, never into its path. A `$CCMP_` name in file content always becomes the value, so Claude cannot write the name itself into a file.
-- In auto mode, a Write or Edit inside the project folder that restores a secret runs without asking, whether Claude calls the tool or a script does. One outside the project folder asks, and the diff in its prompt shows the value.
-- Under `claude -p`, when a Write that restores a secret is refused at its approval step, the stream-json output carries the real value: `result.permission_denials` holds the refused call's input. The transcript does not.
+
+### What it masks
+
+It masks every row the conversation keeps: prompts, `!` output, Claude's replies, tool results, attachments, hook context, notes, compaction summaries, notices and the message queue's record. It cannot change the record of a tool call, which Claude Code keeps as the call was made. Each new agent's task ends with a line that explains the names.
+
+- A `$CCMP_` name in file content always becomes the value, so Claude cannot write the name itself into a file.
 - A name with no secret behind it is refused, with a note that tells Claude to read the secret's source again. Such a name is a made-up one, or one from before a restart whose secret has not been read since. A read counts at once: a script that reads a secret can use its name in its next command, after a restart too.
 - Names last with the conversation. The pack keeps each name with a keyed tag of its value, never the value, in the transcript. So a secret read again after a resume gets back its name, whether a new process resumed the conversation or `/resume` did. The pack keeps the names at the end of each turn, so a secret first read in a turn that a stopped process cut short gets a new name.
 - Values do not last past the process. After a restart a name holds no secret until its secret is read again. A reload keeps the values: the pack finds them in the environment and checks each against its tag. `/clear`, or a switch to another conversation, takes each value the new conversation does not hold out of the environment. Switching Secret masking off takes the values out of the environment at the reload that follows. A toast names any value it could not unset, which then stays until Claude Code exits.
-- The pack can set four names per kind of secret, one per pack key, and 32 without a label. A command that uses a name past those carries the value in an `export` line, so in auto mode it asks and its prompt shows the value; `/modpack` says so.
 
 This is best effort, not a security boundary. The values live in Claude Code's environment: any shell command can print them (`env`, `printenv`; the output is masked again), and another plugin can read them. Another plugin's tool hooks can see a value written into a file. The pack writes no value to disk.
+
+### With Code Mode on
 
 Results are masked as each tool returns them, so a Code Mode script gets the names too. That holds for Bash, Read (a script's `file().text()` is a Read), Grep, Glob and LSP.
 
@@ -119,10 +243,53 @@ Outside auto mode, Claude Code asks before each `check_diagram` call: a plugin t
 
 With "check written files" on, a Write or Edit that would leave a `.d2` or `.nomnoml` file with an error is refused, with the errors. A check that cannot run, such as one without `d2`, lets the write through, and `/modpack` says so.
 
+## Privacy
+
+The Privacy switch sets `DISABLE_TELEMETRY=1` and `DISABLE_ERROR_REPORTING=1` when the session starts, or at the reload that switches it on. Each has its own setting row. Set at session start, it stopped Claude Code's analytics batches for the rest of the session. No run measured the reload case or the effect of `DISABLE_ERROR_REPORTING`. Programs the session starts inherit both. Switching Privacy off applies at the next start.
+
+Privacy does not touch server-side usage accounting, other tools' telemetry or OpenTelemetry export. It does not offer `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, because that changes how Claude Code handles credentials on rewritten requests.
+
+What the pack itself does with your data:
+
+- Every text a feature sends passes the outbound gate first. The gate replaces the pack's own keys and known key formats with a `REDACTED` marker. With Secret masking on, it also puts each secret's name in place of its value.
+- Keys stay in Claude Code's secure storage. `/modpack` never shows their values.
+- The pack keeps only its own records: Decision memory's decisions, per project, and Secret masking's tag key, in Claude Code's plugin store, and Secret masking's names and tags in the transcript. /omfg writes the rule files you save. None of these records holds a secret value.
+- The main conversation always stays on Claude. Subagent routing moves only the agent types you route.
+
 ## If the pack does not load
 
 Claude Code checks each saved option against its type in the pack's manifest. A value of the wrong type, such as text where a number belongs, makes Claude Code refuse the whole module: no feature runs, and `/modpack` is an unknown command. Fix the value in `~/.claude/settings.json`, in the pack's `options` under `pluginConfigs`, then restart Claude Code.
 
-## License
+## How it fits together
+
+![How the pack loads: options pass parse, install runs each switched-on feature in table order, and each text a feature sends passes the outbound gate before it goes to Claude, the judge or a provider](docs/images/architecture.svg)
+
+- `parse` checks each option with Valibot. A refused value uses its default, and `/config` and `/modpack` show the problem.
+- `install` runs the switched-on features in feature-table order, each in its own try, so a throw stops only that feature and leaves a note in `/modpack`. A switched-off feature registers nothing, and its tools are hidden.
+- The first feature installed runs outermost. Secret masking installs last, so its restore runs innermost and no other feature of the pack sees a real secret.
+- The picture's source is [docs/architecture.d2](docs/architecture.d2).
+
+## Not ported
+
+The pack ports the useful parts of oh-my-pi (omp), omp2, dstack-reflector and omp-plugin-dynamic-system-prompt, and takes behaviour from dalgona's spec documents without its code. It leaves out:
+
+- **Subscription OAuth and spoofed client identities:** omp's Claude Code fingerprint, Codex attestation and Cursor, Copilot and Antigravity headers; dalgona's reused OAuth client ids; omp2's user-agent spoofs. They risk your accounts and break the providers' terms.
+- **What Claude Code already has:** an on-demand advisor, approval modes (auto mode), memory backends, a tool bus (ToolSearch), workflows, recovery of tool outcomes (`--resume`), remote runners, and a doctor beyond `/modpack` (`claude doctor`).
+- **Native or Rust-only parts with no gain on Claude:** hashline edits and read summaries, tool dialects, argument repair, the catalog compiler and `astCondition`.
+- **Unwired in its source:** snapcompact.
+- **Declined:** result blanking and report_issue.
+
+## Checks still owed
+
+Each check below needs something this build did not have. [docs/spikes.md](docs/spikes.md#owed) lists each with what to look for.
+
+- **Real keys.** Every judge and provider path ran against local stand-ins. A live run needs a TypeSafe key, an OpenRouter key, and a key for each of MiniMax, Moonshot, Z.ai and DeepSeek.
+- **Desktop and VS Code.** Diagrams drawn as SVG in replies, the Mermaid notice and the `SendUserFile` guard passed only the plugin test kit. They need a desktop session and a VS Code session.
+- **Pictures in a real terminal.** No one has looked at a diagram drawn as a picture in kitty, Ghostty or iTerm2. That needs a person at such a terminal.
+- **Secret masking's agent line with Code Mode on.** It needs an interactive session with Code Mode on.
+
+## License and credits
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Parts are ported from oh-my-pi and omp2 (MIT), dstack-reflector (Apache-2.0) and omp-plugin-dynamic-system-prompt (MIT). Loop guard, Turn watchdog and Secret masking follow behaviour from dalgona's spec documents, reimplemented; no dalgona code is copied. The vendored libraries are Valibot, re2js, nomnoml, graphre, resvg-wasm and the Noto Sans font, each with its license in `hooks/vendor/`. D2 is not shipped: the pack runs the `d2` you install. NOTICE names each source, the files that came from it and its license.

@@ -7,7 +7,6 @@ import type { FeatureId } from './features'
  */
 export type Standing =
   | { readonly kind: 'running'; readonly note: string | null; readonly fallbacks: readonly string[]; readonly dropped: number }
-  | { readonly kind: 'not-built' }
   | { readonly kind: 'failed'; readonly reason: string }
 
 const RUNNING: Standing = { kind: 'running', note: null, fallbacks: [], dropped: 0 }
@@ -23,10 +22,6 @@ export function oneLine(value: unknown): string {
 /** How each feature stands, its note and what it fell back on, read by /modpack. */
 export class Receipts {
   readonly #standing = new Map<FeatureId, Standing>()
-
-  notBuilt(id: FeatureId): void {
-    this.#standing.set(id, { kind: 'not-built' })
-  }
 
   failed(id: FeatureId, error: unknown): void {
     this.#standing.set(id, { kind: 'failed', reason: oneLine(error) })

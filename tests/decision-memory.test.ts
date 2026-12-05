@@ -520,12 +520,15 @@ test('on: a prompt is read off its path, through the outbound gate, and its admi
   expect(await command($, 'modpack')).toMatch(row("on: 0 decisions kept, 1 waiting; none in this session's prompt"))
 })
 
-test('a slash command, a short prompt and a prompt from no person are not read', { options: { ...ON, decision_memory_min_prompt_length: 20 } }, async ($, on) => {
+test('a slash command, a short prompt, a meta prompt and a prompt from no person are not read', { options: { ...ON, decision_memory_min_prompt_length: 20 } }, async ($, on) => {
   const at = floor(on, extraction([CANDIDATE]))
   const { asked, clock } = at
   await start($)
   await submit($, 'short one')
   await submit($, 'a peer session sent this long message', 'peer')
+  await $.prompt.submit({ text: 'a long enough prompt the engine queued as meta', wait: false, origin: { kind: 'composer' }, isMeta: true })
+  // A command's prompt, as its expansion reads, so only the command field tells it apart.
+  await $.prompt.submit({ text: 'the hello command expanded to this long prompt', wait: false, origin: { kind: 'composer' }, command: { name: 'hello', args: '' } })
   await clock.settle()
   expect(asked).toEqual([])
   await submit($, 'a long enough prompt from the SDK host', 'sdk')

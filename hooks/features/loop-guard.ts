@@ -8,12 +8,15 @@ import { callKey, LoopGuard, refusal } from './loop-guard.lib'
  * The tool.call hook has no matcher, so under Code Mode it hears each call a
  * script makes under that tool's name, and a refusal reaches the model as the
  * script's thrown error (docs/spikes.md S1). Agents are told apart by
- * `agentId`, which is absent on the main loop.
+ * `agentId`, which is absent on the main loop. A plugin's own call on $
+ * (/omfg's confirm dialog, say) is not the model's, so it neither counts nor
+ * is refused.
  */
 export function installLoopGuard(on: On, settings: Enabled<'loop_guard'>, fellBack: (note: string) => void, ctx: FeatureContext): void {
   const guard = new LoopGuard(settings.limit)
 
   on('tool.call', async ($, e, next) => {
+    if (next.origin.pluginId !== undefined) return next(e)
     const key = callKey(e.tool, e)
     if (!guard.admit(e.agentId, key)) return { deny: refusal(e.tool, settings.limit) }
     const result = await next(e)

@@ -50,6 +50,10 @@ const SECTION: PromptComposeSection = {
   scope: 'session',
 }
 
+// Each new agent's task ends with this line, since prompt.compose reaches the main loop alone.
+const AGENT_NOTE =
+  'Secret masking is on: a name of the form $CCMP_<KIND>_<n> or $CCMP_<n> stands for a secret that the ' + PLUGIN + ' plugin hid from you, and an environment variable of that name holds the value. Use it in a shell command as a variable (never in single quotes) and in file content as it is; it is no mistake or leftover placeholder.'
+
 /**
  * One load's masking: the masker once it is open, the open in flight, the
  * saves in order, the calls whose stored record must be cut, and the names of
@@ -112,6 +116,15 @@ export function installSecretMasking(on: On, settings: Enabled<'secret_masking'>
     const composed = await next(e)
     return { sections: [...composed.sections, SECTION] }
   })
+
+  // A fork already holds its parent's conversation and a resume keeps its task,
+  // which no hook can change. The pack's own agents carry the line in their
+  // prompts. validate takes one unmatched agent.spawn hook per module, and
+  // Subagent routing holds it: this one matches every type.
+  on('agent.spawn', { subagentType: /^/ }, ($, e, next) => {
+    const isNew = !e.fork && e.resume === undefined && !e.subagentType.startsWith(PLUGIN + ':')
+    return next(isNew ? { ...e, prompt: e.prompt + '\n\n' + AGENT_NOTE } : e)
+  }).catch(($, e, next) => next(e))
 
   // A conversation swapped in (a resume, a clear, a branch, a rewind) gets a
   // masker of its own, from the names kept with it. Those come back while

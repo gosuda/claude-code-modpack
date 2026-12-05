@@ -336,5 +336,8 @@ test('readInput takes engine and source, ignores the call around them, and names
     kind: 'refused',
     reason: 'check_diagram: engine must be "d2" or "nomnoml"; source must be the diagram source as a string',
   })
-  expect(readInput(null).kind).toBe('refused')
+  // A missing key gets the message a wrong value of it gets, and a call that is no object says what it must be.
+  expect(readInput({ source: '[a]' })).toEqual({ kind: 'refused', reason: 'check_diagram: engine must be "d2" or "nomnoml"' })
+  expect(readInput({ engine: 'd2' })).toEqual({ kind: 'refused', reason: 'check_diagram: source must be the diagram source as a string' })
+  expect(readInput(null)).toEqual({ kind: 'refused', reason: 'check_diagram: the input must be an object with engine and source' })
 })

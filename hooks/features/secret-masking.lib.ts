@@ -8,7 +8,8 @@ import { FORMATS, spans as formatSpans, type Span } from '../core/outbound'
 // The tag and its retry on a tag another value holds are ported from omp2
 // crates/secrets/src/placeholder.rs (MIT, Stencil Labs; see NOTICE). Its $$…$$
 // form is not: $$ is the PID in bash. What is masked and what is restored
-// follows dalgona's secret masking spec, reimplemented from its docs.
+// follows dalgona's secret masking spec (docs/dal/spec/secrets.md), reimplemented
+// from the document; no dalgona code is copied.
 
 // SHA-256 (FIPS 180-4) and HMAC (RFC 2104) in plain code: the outbound gate's
 // masker is synchronous, and the environment's crypto.subtle has only an async digest.

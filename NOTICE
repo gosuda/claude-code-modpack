@@ -110,15 +110,19 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The judge's contract, in hooks/core/judge.lib.ts, the cases of its golden
-fixtures, in tests/fixtures/judge/dump.py, and the review routes of Stop gate,
-Edit scorecard and Plan scorecard, in hooks/features/stop-gate.lib.ts,
+The judge's contract, in hooks/core/judge.lib.ts, its transport rules, in
+hooks/core/judge.ts, the cases of its golden fixtures, in
+tests/fixtures/judge/dump.py, and the review routes of Stop gate, Edit
+scorecard and Plan scorecard, in hooks/features/stop-gate.lib.ts,
 hooks/features/edit-scorecard.lib.ts and hooks/features/plan-scorecard.lib.ts,
 are ported from dstack-reflector (omp/codex-reflector.ts,
 omp/codex-reflector.test.ts and scripts/codex-reflector.py, commit ec7e529).
-Each of these files is changed from the source and says how.
-Copyright 2025 cognitive-glitch
-Apache License 2.0; full text in LICENSE
+Each of these files is changed from the source and says how in its header.
+tests/fixtures/judge/golden.ts holds what that Python surface prints when
+dump.py runs it.
+Copyright 2025, cognitive-glitch
+Apache License 2.0; full text in LICENSE, which matches dstack-reflector's
+LICENSE except for the copyright line of its appendix
 
 The judge's wire, in hooks/core/judge.ts, follows @oh-my-pi/pi-ai 19.4.3
 (src/judgment/types.ts, src/judgment/systemone.ts, src/judgment/wire.ts),
@@ -146,11 +150,27 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The rule loader, in hooks/core/rules.lib.ts, follows @oh-my-pi/pi-coding-agent
-19.4.3 (src/capability/rule.ts, src/export/ttsr.ts, src/export/ttsr-scope.ts,
-src/modes/controllers/omfg-rule.ts), part of oh-my-pi, and says how it is
-changed. Its tests hold that package's bundled rules and the rule files of its
-tests, unchanged, in tests/fixtures/rules/omp.ts.
+These files are ported from @oh-my-pi/pi-coding-agent 19.4.3 (commit
+cadb3e7), part of oh-my-pi, and each names its sources in its header:
+- hooks/core/rules.lib.ts, the rule loader: src/capability/rule.ts,
+  src/export/ttsr.ts, src/export/ttsr-scope.ts and
+  src/modes/controllers/omfg-rule.ts.
+- hooks/features/stream-rules.lib.ts: src/session/ttsr-coordinator.ts,
+  src/session/ttsr-outputs.ts, src/export/ttsr.ts and
+  src/prompts/system/ttsr-*.md.
+- hooks/features/judged-rules.lib.ts: src/export/ttsr.ts and
+  src/prompts/system/ttsr-warning.md.
+- hooks/features/omfg.lib.ts: src/prompts/system/omfg-user.md and
+  src/modes/controllers/omfg-rule.ts.
+- hooks/features/priority-review.lib.ts:
+  src/extensibility/custom-commands/bundled/review/diff.ts,
+  src/utils/git-diff-paths.ts and src/prompts/agents/reviewer.md.
+- hooks/features/decision-memory.lib.ts: src/sharpshooter/ and the prompts in
+  src/prompts/memories/.
+- hooks/features/turn-watchdog.lib.ts: src/advisor/emission-guard.ts and
+  src/prompts/advisor/system.md.
+- tests/fixtures/rules/omp.ts holds the package's bundled rules
+  (src/discovery/builtin-rules/) and the rule files of its tests, unchanged.
 Copyright (c) 2025 Mario Zechner
 Copyright (c) 2025-2026 Can Bölük
 Copyright (c) 2026 Stencil Labs, Inc.

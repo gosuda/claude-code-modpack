@@ -82,6 +82,34 @@ test('each agent keeps its own streak, and a prompt resets every streak', { opti
   expect(await repeat($, 1, 'echo same', 'a2')).toEqual(['ran'])
 })
 
+test(
+  "a plugin's own call on $, such as /omfg's confirm dialog, is not the model's: it runs, and neither counts nor resets a streak",
+  {
+    options: { loop_guard: true, loop_guard_limit: 1 },
+    plugins: [
+      {
+        name: 'caller',
+        register(on) {
+          on('command.run', { command: 'plugin-calls' }, async ($) => {
+            const outcomes: string[] = []
+            for (const command of ['echo same', 'echo same', 'echo other']) outcomes.push((await $.tool.call({ tool: 'Bash', command })).deny ?? 'ran')
+            return { text: outcomes.join(',') }
+          })
+        },
+      },
+    ],
+  },
+  async ($, on) => {
+    const ran = bottom(on)
+    expect(await repeat($, 1, 'echo same')).toEqual(['ran'])
+    const called = await $.command.run({ command: 'plugin-calls', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
+    expect(called.text).toBe('ran,ran,ran')
+    // The plugin's successful 'echo other' reset nothing: the model's streak on 'echo same' stands.
+    expect(await repeat($, 1, 'echo same')).toEqual([refusal('Bash', 1)])
+    expect(ran).toEqual(['echo same', 'echo same', 'echo same', 'echo other'])
+  },
+)
+
 test('the limit comes from its setting', { options: { loop_guard: true, loop_guard_limit: 1 } }, async ($, on) => {
   bottom(on)
   expect(await repeat($, 2, 'echo same')).toEqual(['ran', refusal('Bash', 1)])

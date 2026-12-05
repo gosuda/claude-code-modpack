@@ -40,7 +40,7 @@ export const register: Register = (on, options) => {
   }
   // The rule files stay current while a feature that reads them is on.
   if (rules !== null) watchRules(on, rules)
-  // Each built feature, wired as { tools, install: (settings, fellBack, ctx) => { installX(on, settings, fellBack, ctx) } }.
+  // Each feature, wired as { tools, install: (settings, fellBack, ctx) => { installX(on, settings, fellBack, ctx) } }.
   const modules: FeatureModules = {
     stop_gate: { tools: [], install: (settings, fellBack, ctx) => { installStopGate(on, settings, fellBack, ctx) } },
     edit_scorecard: { tools: [], install: (settings, fellBack, ctx) => { installEditScorecard(on, settings, fellBack, ctx) } },

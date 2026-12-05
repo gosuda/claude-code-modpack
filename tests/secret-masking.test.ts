@@ -1078,3 +1078,37 @@ test('with labels off, every unlabelled name the pack can set is set under its o
   expect(settable.map((name) => vars.get(name))).toEqual(keys.slice(0, 32))
   expect(vars.has('CCMP_33')).toBe(false)
 })
+
+const ENGINE = { plugin: 'engine', tier: 'core' } as const
+
+/** agent.spawn beneath the pack: records the task each agent got. */
+function agents(on: On): string[] {
+  const tasks: string[] = []
+  on('agent.spawn', ($$, e) => {
+    tasks.push(e.prompt)
+    return { model: e.parentModel, agentId: 'agent-1' }
+  })
+  return tasks
+}
+
+const spawn = ($: Engine, extra: Readonly<{ subagentType?: string; fork?: boolean; resume?: { readonly agentId: string } }> = {}) =>
+  $.agent.spawn({ tool_use_id: 'toolu_1', prompt: 'Look around.', description: 'Probe', subagentType: 'Explore', provider: ENGINE, parentModel: 'claude-test', background: false, fork: false, ...extra })
+
+test("on: each new agent's task ends with the line on $CCMP_ names; a fork, a resume and the pack's own agents keep theirs", ON, async ($, on) => {
+  const tasks = agents(on)
+  await spawn($)
+  await spawn($, { subagentType: 'general-purpose' })
+  await spawn($, { subagentType: 'fork', fork: true })
+  await spawn($, { resume: { agentId: 'agent-0' } })
+  await spawn($, { subagentType: 'cc-modpack:reviewer' })
+  const noted = /^Look around\.\n\nSecret masking is on: a name of the form \$CCMP_<KIND>_<n> or \$CCMP_<n> stands for a secret that the cc-modpack plugin hid from you, .+ placeholder\.$/
+  expect(tasks.length).toBe(5)
+  expect(tasks.slice(0, 2).every((task) => noted.test(task))).toBe(true)
+  expect(tasks.slice(2)).toEqual(['Look around.', 'Look around.', 'Look around.'])
+})
+
+test("off: an agent's task is left as it came", async ($, on) => {
+  const tasks = agents(on)
+  await spawn($)
+  expect(tasks).toEqual(['Look around.'])
+})

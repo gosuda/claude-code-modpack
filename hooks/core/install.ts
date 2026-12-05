@@ -84,19 +84,19 @@ export type FeatureModule<K extends FeatureId> = {
   readonly install: (settings: Enabled<K>, fellBack: (note: string) => void, ctx: FeatureContext) => void
 }
 
-export type FeatureModules = { readonly [K in FeatureId]?: FeatureModule<K> }
+/** Every feature's module: a feature with no module does not compile. */
+export type FeatureModules = { readonly [K in FeatureId]: FeatureModule<K> }
 
 /**
  * Installs the switched-on features in the order of FEATURES. Each runs in
- * its own try, so a throw stops only that feature and leaves a receipt. A
- * switched-on feature with no module is receipted as not built yet.
+ * its own try, so a throw stops only that feature and leaves a receipt.
  */
 export function install(config: ModpackConfig, modules: FeatureModules, receipts: Receipts, ctx: FeatureContext): void {
   for (const { id } of FEATURES) installOne(id, config, modules, receipts, ctx)
 }
 
 /**
- * The tools of every built feature that is not running now: switched off, or
+ * The tools of every feature that is not running now: switched off, or
  * failed at install or at session start. The core reads it each time the
  * engine asks for the tool list, so a start that fails hides its tools too.
  */
@@ -104,19 +104,15 @@ export function hiddenTools(config: ModpackConfig, modules: FeatureModules, rece
   const hidden = new Set<string>()
   for (const { id } of FEATURES) {
     const isRunning = config[id].enabled && receipts.standing(id).kind === 'running'
-    if (!isRunning) for (const tool of modules[id]?.tools ?? []) hidden.add(tool)
+    if (!isRunning) for (const tool of modules[id].tools) hidden.add(tool)
   }
   return hidden
 }
 
 function installOne<K extends FeatureId>(id: K, config: ModpackConfig, modules: FeatureModules, receipts: Receipts, ctx: FeatureContext): void {
   const feature: FeatureConfig<K> = config[id]
-  const module: FeatureModule<K> | undefined = modules[id]
+  const module: FeatureModule<K> = modules[id]
   if (!feature.enabled) return
-  if (module === undefined) {
-    receipts.notBuilt(id)
-    return
-  }
   try {
     module.install(feature, (note) => receipts.fellBack(id, note), ctx)
   } catch (error) {

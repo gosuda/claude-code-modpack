@@ -7,6 +7,7 @@ import { hiddenTools, install, ownKeys, type FeatureContext, type FeatureModules
 import { Outbound } from '../hooks/core/outbound'
 import { Receipts } from '../hooks/core/receipts'
 import { startOne } from '../hooks/core/start'
+import { modulesOf } from './fixtures/modules'
 
 const MARKER = 'sk-modpack-marker-41c9'
 
@@ -23,6 +24,7 @@ test('install: an off feature registers nothing, an on one its hook and the load
   const ctx = context()
   const { config } = parse({ stop_gate: true, secret_masking: true, loop_guard: true })
   const modules: FeatureModules = {
+    ...modulesOf(),
     secret_masking: {
       tools: ['fake_mask'],
       install: () => {
@@ -51,7 +53,6 @@ test('install: an off feature registers nothing, an on one its hook and the load
   expect((await run($, 'fake-diagrams')).text).toBe('unhooked fake-diagrams')
   expect(receipts.standing('secret_masking')).toEqual({ kind: 'failed', reason: 'fake failure on two lines' })
   expect(receipts.standing('loop_guard')).toEqual({ kind: 'running', note: null, fallbacks: ['fake fallback'], dropped: 0 })
-  expect(receipts.standing('stop_gate')).toEqual({ kind: 'not-built' })
   expect([...hiddenTools(config, modules, receipts)].sort()).toEqual(['fake_draw', 'fake_mask'])
 })
 
@@ -75,7 +76,7 @@ test("ownKeys reads each key field that holds a value, trimmed and longest first
 
 test('features install in table order, so Secret masking installs last and its unmask runs innermost', () => {
   const order: string[] = []
-  const modules: FeatureModules = Object.fromEntries(FEATURES.map(({ id }) => [id, { tools: [], install: () => order.push(id) }]))
+  const modules = modulesOf((id) => order.push(id))
   const { config, issues } = parse(Object.fromEntries(FEATURES.map(({ id }) => [id, true])))
   expect(issues).toEqual([])
   install(config, modules, new Receipts(), context())
@@ -147,6 +148,7 @@ test('the tool list hides the tools of a feature that is off or failed, read eac
   const parsed = parse({ loop_guard: true, diagrams: true })
   const receipts = new Receipts()
   const modules: FeatureModules = {
+    ...modulesOf(),
     loop_guard: { tools: ['fake_loop'], install: () => {} },
     diagrams: { tools: ['fake_draw'], install: () => {} },
     ask_model: { tools: ['fake_ask'], install: () => {} },
@@ -349,3 +351,21 @@ test(
     expect((await run($, 'modpack')).text ?? '').not.toContain('Warnings')
   },
 )
+
+const ATTRIBUTION_CASES = [
+  { header: '0', options: { decision_memory: true, omfg: true }, warns: '/omfg and Decision memory' },
+  { header: '0', options: { omfg: true }, warns: '/omfg' },
+  { header: '0', options: { loop_guard: true }, warns: null },
+  { header: '1', options: { decision_memory: true }, warns: null },
+  { header: undefined, options: { decision_memory: true }, warns: null },
+] as const
+
+for (const { header, options, warns } of ATTRIBUTION_CASES) {
+  test('/modpack with CLAUDE_CODE_ATTRIBUTION_HEADER ' + (header ?? 'unset') + ' and ' + Object.keys(options).join(', ') + ' on ' + (warns === null ? 'warns of nothing' : 'warns that ' + warns + ' cannot run'), { options }, async ($, on) => {
+    mock.env(on, header === undefined ? {} : { CLAUDE_CODE_ATTRIBUTION_HEADER: header })
+    on('settings.read', () => ({ value: {} }))
+    const text = (await run($, 'modpack')).text ?? ''
+    if (warns === null) expect(text).not.toContain('Warnings')
+    else expect(text).toContain('\nWarnings\n  CLAUDE_CODE_ATTRIBUTION_HEADER is 0: in Claude Code 2.1.337 plugin model calls then fail with HTTP 429, so ' + warns + ' cannot run\n')
+  })
+}

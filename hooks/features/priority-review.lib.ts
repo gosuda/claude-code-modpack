@@ -397,6 +397,19 @@ export const REVIEWER_PROMPT: string = [
   '</review>',
 ].join('\n')
 
+/**
+ * The reviewer's system prompt while Secret masking is on. Its diff and its
+ * reads show each secret as a $CCMP_ name, and no agent sees the prompt
+ * section that explains the names to the main loop.
+ */
+export const MASKED_REVIEWER_PROMPT: string = [
+  REVIEWER_PROMPT,
+  '',
+  '<secret-names>',
+  'A name of the form $CCMP_<KIND>_<n> or $CCMP_<n>, such as $CCMP_AWS_ACCESS_KEY_1, stands for a secret that Secret masking hides from you, in the diff and in what you read. The file holds the real value. Never report such a name as a bug, a leftover placeholder or a hard-coded value.',
+  '</secret-names>',
+].join('\n')
+
 const FINDING_PROPERTIES = {
   title: { type: 'string', description: 'Imperative, at most 80 characters.' },
   body: { type: 'string', description: 'One paragraph: the bug, what triggers it, its impact.' },

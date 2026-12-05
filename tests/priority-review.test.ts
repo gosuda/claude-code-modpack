@@ -4,6 +4,7 @@ import { parse } from '../hooks/core/config'
 import { Outbound } from '../hooks/core/outbound'
 import { review as runReview, reviewerEnded, submitReview, type Host, type Reviews } from '../hooks/features/priority-review'
 import {
+  MASKED_REVIEWER_PROMPT,
   REVIEWER_PROMPT,
   SUBMIT_DESCRIPTION,
   SUBMIT_SCHEMA,
@@ -618,6 +619,13 @@ test('on: session start registers the reviewer type on the reviewer model, revie
     argumentHint: '[base]',
   })
   expect(await modpack($)).toMatch(/\n {2}Priority review +on\n/)
+})
+
+test('with Secret masking on, the reviewer prompt explains the $CCMP_ names its diff and its reads show', { options: { ...ON, secret_masking: true } }, async ($, on) => {
+  const registered = floor(on)
+  await start($)
+  expect(registered.agents.map((agent) => agent['prompt'])).toEqual([MASKED_REVIEWER_PROMPT])
+  expect(MASKED_REVIEWER_PROMPT.startsWith(REVIEWER_PROMPT + '\n\n<secret-names>\nA name of the form $CCMP_<KIND>_<n> or $CCMP_<n>')).toBe(true)
 })
 
 test('a reviewer type registered under another name stops the feature, with the reason in /modpack', { options: ON }, async ($, on) => {

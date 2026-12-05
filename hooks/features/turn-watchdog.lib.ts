@@ -174,15 +174,18 @@ export type Channel = 'toast' | 'row' | 'prompt'
  * A review is due at each `interval`-th main-loop turn that ended with an
  * answer, not counting a turn the watchdog's own prompt started, so the
  * watchdog never reviews its way into a loop. A blocker starts a turn, and a
- * cooldown of `immuneTurns` answered main-loop turns follows. In the
- * cooldown, and after the person interrupted a turn until the next answered
- * one, a blocker goes as a row instead.
+ * cooldown follows: until that turn ends, and through the next `immuneTurns`
+ * answered main-loop turns, a blocker goes as a row instead. With 0, the
+ * review after the first answered turn that follows may start a turn again.
+ * After the person interrupted a turn, a blocker goes as a row until the
+ * next answered one.
  */
 export class Cadence {
   readonly #interval: number
   readonly #immuneTurns: number
   #counted = 0
-  #cooldown = 0
+  /** Answered main-loop turns since the blocker's own turn ended, while the cooldown holds; null when it does not. */
+  #sinceBlocker: number | null = null
   #isOwnTurnNext = false
   #isInterrupted = false
 
@@ -202,10 +205,14 @@ export class Cadence {
         return false
       case 'answer': {
         this.#isInterrupted = false
-        if (this.#cooldown > 0) this.#cooldown -= 1
         if (this.#isOwnTurnNext) {
           this.#isOwnTurnNext = false
           return false
+        }
+        // The blocker's own turn is not counted, so each immuneTurns value holds back one more turn.
+        if (this.#sinceBlocker !== null) {
+          this.#sinceBlocker += 1
+          if (this.#sinceBlocker > this.#immuneTurns) this.#sinceBlocker = null
         }
         this.#counted += 1
         if (this.#counted < this.#interval) return false
@@ -227,7 +234,7 @@ export class Cadence {
       case 'concern':
         return 'row'
       case 'blocker':
-        return this.#cooldown > 0 || this.#isInterrupted ? 'row' : 'prompt'
+        return this.#sinceBlocker !== null || this.#isInterrupted ? 'row' : 'prompt'
       default: {
         const unknown: never = severity
         return unknown
@@ -238,13 +245,13 @@ export class Cadence {
   /** A blocker prompt was sent: the turn it starts is the watchdog's own, and the cooldown begins. */
   blockerSent(): void {
     this.#isOwnTurnNext = true
-    this.#cooldown = this.#immuneTurns
+    this.#sinceBlocker = 0
   }
 
   /** The blocker prompt never entered, so no turn of the watchdog's own comes and no cooldown holds. */
   blockerDropped(): void {
     this.#isOwnTurnNext = false
-    this.#cooldown = 0
+    this.#sinceBlocker = null
   }
 }
 

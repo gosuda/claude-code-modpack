@@ -165,7 +165,7 @@
     "stream_rules_repeat_gap": {
       "type": "number",
       "title": "Stream rules · repeat gap",
-      "description": "Messages before a rule can fire again in after-gap mode, from 1 to 1000.",
+      "description": "In after-gap mode, a rule may fire again for an agent this many model requests after it last fired there, from 1 (the next request) to 1000.",
       "default": 10
     },
     "rules_dirs": {
@@ -295,13 +295,13 @@
     "turn_watchdog_immune_turns": {
       "type": "number",
       "title": "Watchdog · immune turns",
-      "description": "Turns after an interrupting note before a concern may interrupt again.",
+      "description": "Completed turns, after the turn a blocker started, in which a new blocker waits for Claude's next request instead of starting a turn, from 0 to 100.",
       "default": 3
     },
     "subagent_routing": {
       "type": "boolean",
       "title": "Subagent routing",
-      "description": "Run the subagent types you choose on an external model.",
+      "description": "Run the subagent types you choose on an external model. Turns Message Threads off for the session; switching it on mid-session takes effect at the next start.",
       "default": false
     },
     "subagent_routing_explore_route": {

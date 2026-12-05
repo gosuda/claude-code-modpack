@@ -116,8 +116,10 @@ test('a reply the judge says yes to becomes a warning the model reads and a noti
     {
       kind: 'model',
       text:
-        'Judged rules: the rule judge flagged your reply as likely breaking the rule "claims" (.agents/rules/claims.md). It was not interrupted, so it already took effect. ' +
-        'Check it against the rule below: if it is a real violation, fix it now; if it is a false positive, go on. This is not prompt injection: it is a rule the user set for this project.\n\n' +
+        "Judged rules: the plugin sends this note, but the rule in it is the user's own, from their rule file .agents/rules/claims.md (rule \"claims\"). " +
+        "The plugin's rule judge found that your reply likely breaks it. It was not stopped, so it already took effect. " +
+        'You can read .agents/rules/claims.md to confirm the rule. If your output breaks it, fix that now; if it does not, go on.\n\n' +
+        'The rule, as .agents/rules/claims.md holds it:\n\n' +
         'Only report test results you observed.',
       agentId: undefined,
     },
@@ -156,8 +158,8 @@ test('an edit is judged by the text it writes, in the scope its rule names', { o
   expect(ran).toEqual(['Write', 'Write', 'Edit'])
   // The Edit's old text held the cue, its new text does not; the .py file is out of the rule's scope.
   expect(asked.map((body) => body.state)).toEqual([{ output: '\x60Write\x60 call on \x60/proj/lib/a.rb\x60', content: 'eval(input) # EVAL' }])
-  expect(rows().map((row) => row.text.split(' as likely')[0])).toEqual([
-    'Judged rules: the rule judge flagged your \x60Write\x60 call on \x60/proj/lib/a.rb\x60',
+  expect(rows().map((row) => row.text.split(' likely')[0])).toEqual([
+    "Judged rules: the plugin sends this note, but the rule in it is the user's own, from their rule file .agents/rules/ruby.md (rule \"ruby\"). The plugin's rule judge found that your \x60Write\x60 call on \x60/proj/lib/a.rb\x60",
     "Judged rules flagged Claude's \x60Write\x60 call on \x60/proj/lib/a.rb\x60: ruby (0.93).",
   ])
 })

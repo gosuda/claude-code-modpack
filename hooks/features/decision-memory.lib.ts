@@ -1,8 +1,9 @@
 import * as v from '../vendor/valibot/index.mjs'
 
-// Decision memory, ported from omp's sharpshooter (packages/coding-agent/src/sharpshooter
-// and its prompts in src/prompts/memories, MIT): a prompt yields decision deltas, which
-// wait in a queue until a consolidation folds them into the project's decision list.
+// Decision memory, ported from omp's sharpshooter (@oh-my-pi/pi-coding-agent 19.4.3, MIT,
+// commit cadb3e7; see NOTICE): src/sharpshooter and its prompts in src/prompts/memories.
+// A prompt yields decision deltas, which wait in a queue until a consolidation
+// folds them into the project's decision list.
 // The list and the queue live in one $.store record per project, not in files.
 
 /** Where a decision belongs; one home each, as omp's three memory files. */

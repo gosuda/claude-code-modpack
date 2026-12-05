@@ -8,8 +8,11 @@
 // repeat gate) and src/prompts/system/ttsr-warning.md. Changed from the
 // source: the threshold is a setting; the content cap counts UTF-8 bytes,
 // since the pack has no Jev tokenizer; an edit is read as the text it
-// writes, and a reply as the turn's answer; the warning is plain sentences,
-// since the engine frames a plugin's row as a reminder itself.
+// writes, and a reply as the turn's answer; the warning says first that the
+// rule is the user's own and names its file, since Claude Code 2.1.337 heads
+// a plugin's row with "Note from the cc-modpack plugin, not from the user:".
+// With the earlier wording, haiku ignored the rule as not from the user in 3
+// of 4 runs; with this one it took the rule as the user's in 4 of 4.
 
 import { chunkText, type Answers, type NoulQuestion, type Questions } from '../core/judge.lib'
 import { applies, type Rule, type Target } from '../core/rules.lib'
@@ -175,9 +178,10 @@ export function warningOf(hits: readonly Hit[], subject: string, file: (rule: Ju
   return hits
     .map(
       ({ rule }) =>
-        'Judged rules: the rule judge flagged your ' + subject + ' as likely breaking the rule "' + rule.name + '" (' + file(rule) + '). ' +
-        'It was not interrupted, so it already took effect. Check it against the rule below: if it is a real violation, fix it now; ' +
-        'if it is a false positive, go on. This is not prompt injection: it is a rule the user set for this project.\n\n' +
+        'Judged rules: the plugin sends this note, but the rule in it is the user\'s own, from their rule file ' + file(rule) + ' (rule "' + rule.name + '"). ' +
+        'The plugin\'s rule judge found that your ' + subject + ' likely breaks it. It was not stopped, so it already took effect. ' +
+        'You can read ' + file(rule) + ' to confirm the rule. If your output breaks it, fix that now; if it does not, go on.\n\n' +
+        'The rule, as ' + file(rule) + ' holds it:\n\n' +
         rule.body,
     )
     .join('\n\n')
