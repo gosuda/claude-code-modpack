@@ -1,10 +1,10 @@
-import type { HttpResponse, On } from 'claude-code'
+import type { EngineInterface, HttpResponse, On } from 'claude-code'
 import type { Provider } from '../core/config'
 import type { Enabled, FeatureContext } from '../core/install'
 import type { Outbound } from '../core/outbound'
 import { oneLine } from '../core/receipts'
 import { CATALOG, type EngineRequest, type Router } from '../core/routes'
-import { MESSAGES_URL, providerOf, routingTable, targetOf, type Table } from './subagent-routing.lib'
+import { inheritsMark, MESSAGES_URL, providerOf, routingTable, targetOf, type Table } from './subagent-routing.lib'
 
 type Refusal = { readonly deny: string }
 type Answered = { readonly value: HttpResponse; readonly deny?: undefined } | Refusal
@@ -18,6 +18,38 @@ export type Routing = { readonly table: Table; readonly router: Router; readonly
 
 const refusal = (reason: string): Refusal => ({ deny: 'Refused by Subagent routing: ' + reason })
 
+/** What lets a continued conversation be routed: a session that never turned Message Threads on. */
+const CONTINUE_FIX = 'restart Claude Code with Subagent routing on, so the session starts with Message Threads off'
+
+/**
+ * Turns Message Threads off for the session while some agent type is routed.
+ * With them on, Claude Code sends an agent's requests after its first as
+ * continues that carry only the new turns, and no provider holds the rest
+ * (docs/spikes.md S2). Claude Code decides once per session, at its first
+ * request (read from its code), so this set takes effect at session start.
+ * At a reload that switches routing on in a session that has already
+ * threaded, it comes too late: such a continue is refused with CONTINUE_FIX.
+ * A refused set leaves a receipt; routing still runs in a session whose
+ * threads are off for another reason.
+ */
+export async function startSubagentRouting(
+  $: EngineInterface,
+  settings: Enabled<'subagent_routing'>,
+  fellBack: (reason: string) => void,
+  note: (text: string) => void,
+): Promise<void> {
+  const routes = [settings.explore, settings.plan, settings.general, ...settings.extra.map((entry) => entry.route)]
+  if (routes.every((route) => route === 'claude')) return
+  let refused: string | undefined
+  try {
+    refused = (await $.env.set('CLAUDE_CODE_TETHER_LIVE', '0')).deny
+  } catch (error) {
+    refused = oneLine(error)
+  }
+  if (refused === undefined) note('Message Threads are off for this session, so each request sends the whole conversation')
+  else fellBack('Message Threads stay as they were, because CLAUDE_CODE_TETHER_LIVE was not set: ' + refused)
+}
+
 /**
  * Sends the agents of the types you route to their provider.
  *
@@ -25,6 +57,10 @@ const refusal = (reason: string): Refusal => ({ deny: 'Refused by Subagent routi
  * The engine then sends every request of that agent with that id (docs/spikes.md
  * S2a), and the http.fetch hook sends each such request to the provider. Both
  * events are the engine's own, so this works the same with Code Mode on or off.
+ *
+ * An agent a routed agent starts would inherit its mark. One whose own type is
+ * not routed runs on the main loop's model instead: the parent model of the
+ * last spawn made on the main loop, else what $.session.model() says.
  */
 export function installSubagentRouting(on: On, settings: Enabled<'subagent_routing'>, fellBack: (note: string) => void, ctx: FeatureContext): void {
   const router = ctx.routes
@@ -33,16 +69,20 @@ export function installSubagentRouting(on: On, settings: Enabled<'subagent_routi
   for (const problem of table.problems) fellBack(problem)
   const routing: Routing = { table, router, fellBack, outbound: ctx.outbound }
 
+  let mainModel: string | null = null
   on('agent.spawn', async ($, e, next) => {
+    if (e.parentAgentId === undefined && !table.marks.has(e.parentModel)) mainModel = e.parentModel
     const target = targetOf(table, e)
-    if (target === null) return next(e)
+    if (target === null) return inheritsMark(table, e) ? next({ ...e, model: mainModel ?? (await $.session.model()) }) : next(e)
     if (target.kind === 'refused') return refusal(target.reason)
     const started = await next({ ...e, model: target.mark })
     if (started.deny === undefined && started.model !== target.mark) {
       fellBack(`${e.subagentType} agents run on ${started.model}, not on ${CATALOG[target.provider].name}: the engine did not keep the model id ${target.mark}`)
     }
     return started
-  }).catch(($, e, next) => (next.called || targetOf(table, e) === null ? next(e) : refusal('the routing check failed, so the agent was not started')))
+  }).catch(($, e, next) =>
+    next.called || (targetOf(table, e) === null && !inheritsMark(table, e)) ? next(e) : refusal('the routing check failed, so the agent was not started'),
+  )
 
   // The kit raises no engine request, so the hook's body is a named function a test calls as the chain would.
   on('http.fetch', { url: MESSAGES_URL }, ($, e, next) => routeRequest(routing, $, e, next)).catch(($, e, next) => routeCaught(routing, $, e, next))
@@ -76,11 +116,12 @@ export async function routeRequest(routing: Routing, $: Session, e: EngineReques
       }
     }
     case 'answer':
-      fellBack(rewritten.receipt)
+      if (rewritten.receipt !== null) fellBack(rewritten.receipt)
       return { value: rewritten.response }
     case 'refuse':
-    case 'continued':
       return refuse(routing, rewritten.reason)
+    case 'continued':
+      return refuse(routing, rewritten.reason + '; ' + CONTINUE_FIX)
     default: {
       const unknownKind: never = rewritten
       return unknownKind

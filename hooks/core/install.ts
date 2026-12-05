@@ -5,6 +5,7 @@ import type { Outbound } from './outbound'
 import type { JudgeClient } from './judge'
 import type { Receipts } from './receipts'
 import type { Router } from './routes'
+import type { RuleBook } from './rules'
 
 /** A switched-on feature's settings, as its module receives them. */
 export type Enabled<K extends FeatureId> = { readonly enabled: true } & Settings[K]
@@ -37,6 +38,15 @@ export type FeatureContext = {
    * Questions and notice are in core/judge.lib.ts.
    */
   readonly judge?: JudgeClient
+  /**
+   * The rule files (core/rules.ts), set only while Stream rules, Judged rules
+   * or /omfg is on. Inside a hook, call loadRules($, ctx.rules): it never
+   * throws, reads the folders at session start and again after a watched rule
+   * file changes, and lists each file that did not load in /modpack. Rule, applies, parseRule and
+   * serializeRule are in core/rules.lib.ts; ruleFolder says where a rule-dir
+   * setting points. After writing a rule file, call ctx.rules.forget().
+   */
+  readonly rules?: RuleBook
 }
 
 const OwnKeyValue = v.pipe(v.string(), v.trim(), v.nonEmpty())

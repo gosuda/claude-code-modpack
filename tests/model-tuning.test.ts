@@ -29,6 +29,28 @@ const GOLDEN: readonly Golden[] = [
   ['minimax/m2.7', 'minimax', 2.7, 'flagship', 'medium', 179, ['reasoning-aim']],
   ['qwen3.7-max', 'qwen', 3.7, 'flagship', 'light', 179, ['reasoning-aim']],
   ['mistral-large-latest', 'unknown', null, 'flagship', 'heavy', 0, []],
+  // The routes catalog's models, recorded the same way on 2026-12-05. The source tunes neither
+  // MiniMax-M4 (its MiniMax predicates take the M2 and M3 series only) nor deepseek-flash
+  // (its DeepSeek branch needs a v or r version in the id), so routing adds no text for them.
+  ['MiniMax-M4', 'unknown', null, 'flagship', 'heavy', 0, []],
+  ['MiniMax-M3.1-Flash', 'minimax', 3.1, 'small', 'medium', 155, ['settled-reading']],
+  ['MiniMax-M3', 'minimax', 3, 'flagship', 'light', 179, ['reasoning-aim']],
+  ['kimi-k3.1-pro', 'kimi', 3.1, 'flagship', 'light', 692, ['declared-stop', 'reasoning-aim', 'reflect-then-ask', 'recommendation-not-survey']],
+  [
+    'kimi-k3.1-pro-highspeed',
+    'kimi',
+    3.1,
+    'small',
+    'medium',
+    941,
+    ['declared-stop', 'settled-reading', 'no-filler-verification', 'reflect-then-ask', 'confirmation-executed', 'recommendation-not-survey'],
+  ],
+  ['kimi-k3', 'kimi', 3, 'flagship', 'light', 692, ['declared-stop', 'reasoning-aim', 'reflect-then-ask', 'recommendation-not-survey']],
+  ['glm-5.4', 'glm', 5.4, 'flagship', 'light', 318, ['reasoning-aim', 'scope-literalism']],
+  ['glm-5.3', 'glm', 5.3, 'flagship', 'light', 318, ['reasoning-aim', 'scope-literalism']],
+  ['deepseek-v4-pro', 'deepseek', 4, 'flagship', 'light', 341, ['reasoning-aim', 'recommendation-not-survey']],
+  ['deepseek-flash', 'unknown', null, 'flagship', 'heavy', 0, []],
+  ['openai/gpt-5.6-terra', 'openai', 5.6, 'flagship', 'light', 336, ['declared-stop', 'verify-once']],
 ]
 
 test('tier, weight and rules match the source for each id', () => {

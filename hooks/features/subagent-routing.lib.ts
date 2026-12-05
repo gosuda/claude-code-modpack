@@ -82,6 +82,17 @@ export function targetOf(table: Table, spawn: Spawn): Target | null {
   return table.types.get(spawn.subagentType.toLowerCase()) ?? null
 }
 
+/**
+ * Whether a spawn would start on its parent's mark: an agent with no model of
+ * its own, started inside a routed agent. Left alone, it runs on that route
+ * whatever its own type's route says. A fork keeps its parent's model on
+ * purpose, and a resume or a workflow agent is left alone, as in targetOf.
+ */
+export function inheritsMark(table: Table, spawn: Spawn & { readonly model?: string; readonly parentModel: string }): boolean {
+  if (spawn.fork || spawn.resume !== undefined || spawn.workflow !== undefined || spawn.model !== undefined) return false
+  return table.marks.has(spawn.parentModel)
+}
+
 /** The URLs routing reads: /v1/messages and its count_tokens, under any base path (a proxy's, say). */
 export const MESSAGES_URL: RegExp = /\/v1\/messages(?:\/count_tokens)?\/?(?:[?#]|$)/
 

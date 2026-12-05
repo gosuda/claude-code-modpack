@@ -173,6 +173,19 @@ test('a refused ExitPlanMode is not judged', { options: ON }, async ($, on) => {
   expect(judged).toEqual([])
 })
 
+test('an ExitPlanMode result marked as an error is not judged, even when it holds a plan', { options: ON }, async ($, on) => {
+  const failed = { isError: true, result: result('DEFECT plan', PLANS + '/p.md'), text: 'plan mode did not end' } as const
+  const clock = mock.clock(on, { now: 1_000 })
+  mock.env(on, { HOME })
+  on('settings.read', () => ({ value: {} }))
+  const session = mock.session(on)
+  on('tool.call', () => failed)
+  const judged = judge(on, clock)
+  expect(await exitPlan($)).toEqual(failed)
+  expect(judged).toEqual([])
+  expect(session.appended()).toEqual([])
+})
+
 test('a judge that fails never blocks: the plan goes on, and a notice says why', { options: ON }, async ($, on) => {
   const { clock, rows } = floor(on, result(PLAN, PLANS + '/p.md'))
   judge(on, clock, { status: 503 })

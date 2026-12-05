@@ -296,7 +296,7 @@ test(
     expect(result.isTextDisplayOnly).toBe(true)
     for (const line of [
       /Stop gate +on\n/,
-      /Priority review +on, not built yet\n/,
+      /Priority review +on\n/,
       /Loop guard +on\n/,
       /Edit scorecard +off\n/,
       /typesafe_key +set\n/,

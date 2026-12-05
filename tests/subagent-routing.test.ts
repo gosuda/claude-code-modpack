@@ -4,7 +4,7 @@ import { parse, type Provider } from '../hooks/core/config'
 import { Outbound } from '../hooks/core/outbound'
 import { CATALOG, routerFor } from '../hooks/core/routes'
 import { routeCaught, routeRequest, type Routing } from '../hooks/features/subagent-routing'
-import { MESSAGES_URL, providerOf, routingTable, targetOf, type Table } from '../hooks/features/subagent-routing.lib'
+import { inheritsMark, MESSAGES_URL, providerOf, routingTable, targetOf, type Table } from '../hooks/features/subagent-routing.lib'
 
 // Fake keys: every request in this file goes to the fake provider beneath the pack.
 const MINIMAX_KEY = 'mm-fake-key-2c7e91b4d0'
@@ -176,6 +176,51 @@ test('such a model id is no mark, so a request naming it goes on untouched', asy
   expect(net.sent).toEqual([{ url: ANTHROPIC, init: engineInit(body('shared-1')) }, { url: ANTHROPIC, init: engineInit(body('claude-sonnet-4-5')) }])
 })
 
+// An agent a routed agent starts.
+
+const CHILD = { parentAgentId: 'routed-1', parentModel: MARK } as const
+
+test('a child of a routed agent whose type is not routed runs on the main loop\'s model, from the last spawn on main', { options: ON }, async ($, on) => {
+  spawner(on)
+  // The routed parent, spawned on main, which runs on CLAUDE.
+  expect((await spawn($, 'Explore')).model).toBe(MARK)
+  expect((await spawn($, 'general-purpose', CHILD)).model).toBe(CLAUDE)
+  expect((await spawn($, 'stays', CHILD)).model).toBe(CLAUDE)
+  // A later spawn on main records the model main runs on now.
+  await spawn($, 'general-purpose', { parentModel: 'claude-sonnet-5-5' })
+  expect((await spawn($, 'general-purpose', CHILD)).model).toBe('claude-sonnet-5-5')
+  // A spawn inside an agent that is not routed records nothing.
+  await spawn($, 'stays', { parentAgentId: 'plain-1', parentModel: 'claude-opus-5-5' })
+  expect((await spawn($, 'general-purpose', CHILD)).model).toBe('claude-sonnet-5-5')
+})
+
+test('without a spawn on main to read, the child gets $.session.model()', { options: ON }, async ($, on) => {
+  spawner(on)
+  on('session.model', () => ({ value: 'claude-haiku-5-5' }))
+  expect((await spawn($, 'general-purpose', CHILD)).model).toBe('claude-haiku-5-5')
+})
+
+test('a child with its own model or route, a fork, a resume and a workflow agent are left as they come', { options: ON }, async ($, on) => {
+  spawner(on)
+  on('session.model', () => ({ value: CLAUDE }))
+  const modelOf = async (type: string, extra: Partial<AgentSpawnInput>) => (await spawn($, type, { ...CHILD, ...extra })).model
+  expect(await modelOf('general-purpose', { model: 'haiku' })).toBe('haiku')
+  expect(await modelOf('Plan', {})).toBe('glm-5.4')
+  expect(await modelOf('general-purpose', { fork: true })).toBe(MARK)
+  expect(await modelOf('general-purpose', { resume: { agentId: 'agent-0' } })).toBe(MARK)
+  expect(await modelOf('general-purpose', { workflow: { runId: 'wf_1', agentIndex: 1 } })).toBe(MARK)
+  // A parent on Claude passes nothing on.
+  expect(await modelOf('general-purpose', { parentModel: 'claude-sonnet-5-5' })).toBe('claude-sonnet-5-5')
+})
+
+test('a child whose main model cannot be read is refused, never started on its parent\'s mark', { options: ON }, async ($, on) => {
+  spawner(on)
+  on('session.model', () => ({ deny: 'no model here' }))
+  expect((await spawn($, 'general-purpose', CHILD)).deny).toBe(REFUSED + 'the routing check failed, so the agent was not started')
+  // A spawn the pack leaves alone does not ask for the model, so it is not refused.
+  expect((await spawn($, 'general-purpose', { ...CHILD, model: 'haiku' })).model).toBe('haiku')
+})
+
 test('an agent the engine starts on a model other than its mark leaves a receipt', { options: ON }, async ($, on) => {
   on('agent.spawn', () => ({ model: 'claude-sonnet-4-5', agentId: 'agent-1' }))
   floor(on)
@@ -239,6 +284,16 @@ test('count_tokens goes to MiniMax, which counts, and is estimated here for Z.ai
   expect(notes).toEqual(['count_tokens goes to MiniMax', 'count_tokens is estimated here, because Z.ai has no count_tokens endpoint'])
 })
 
+test('a request for no output on the mark, sent as a routed agent ends, gets an empty reply here: nothing is sent and no receipt is left', async () => {
+  const net = network()
+  const notes: string[] = []
+  const answered = await request(routingOf(ON, notes), net, ANTHROPIC, body(MARK, { max_tokens: 0, stream: undefined, safeguards: [{ type: 'x' }] }))
+  if (answered.deny !== undefined) throw new Error(answered.deny)
+  expect(JSON.parse(answered.value.text)).toMatchObject({ type: 'message', model: MARK, content: [], stop_reason: 'max_tokens' })
+  expect(net.sent).toEqual([])
+  expect(notes).toEqual([])
+})
+
 // Refusal: whatever fails, a request that names a mark never reaches Claude.
 
 type Failure = {
@@ -253,7 +308,14 @@ type Failure = {
 const continued = body(MARK, { thread: { type: 'continue', previous_message_id: 'msg_1' }, messages: [{ role: 'user', content: 'and then?' }] })
 const FAILURES: readonly Failure[] = [
   { name: 'no key', options: { subagent_routing: true, subagent_routing_explore_route: 'minimax' }, text: body(MARK), answer: () => STREAM, reason: 'no MiniMax key is set; enter it in /plugin configure', sentTo: [] },
-  { name: 'a continued conversation', options: ON, text: continued, answer: () => STREAM, reason: "the request continues a conversation kept on Anthropic's server, which MiniMax does not keep", sentTo: [] },
+  {
+    name: 'a continued conversation, with its fix',
+    options: ON,
+    text: continued,
+    answer: () => STREAM,
+    reason: 'the request continues a Message Threads conversation, which MiniMax does not keep; restart Claude Code with Subagent routing on, so the session starts with Message Threads off',
+    sentTo: [],
+  },
   { name: 'a body that is no Messages request', options: ON, text: body(MARK, { messages: 'not a list' }), answer: () => STREAM, reason: 'the request body is not a Messages request (at messages)', sentTo: [] },
   { name: 'no max_tokens', options: ON, text: body(MARK, { max_tokens: undefined }), answer: () => STREAM, reason: 'the request has no max_tokens', sentTo: [] },
   { name: 'a provider 401', options: ON, text: body(MARK), answer: () => json(401, { type: 'error', error: { type: 'authentication_error', message: 'bad key' } }), reason: 'MiniMax answered HTTP 401', sentTo: [MINIMAX] },
@@ -297,7 +359,67 @@ test('the catch refuses a routed request its hook never sent, checks the replay 
   expect(main.sent).toEqual([plain])
 })
 
+// Session start: Message Threads.
+
+/** The engine beneath the pack at session start, as Privacy's tests stand it: env.get and env.set share one table. */
+function startFloor(on: On, held?: string): ReadonlyMap<string, string> {
+  const vars = new Map<string, string>()
+  on('session.start', ($$, e) => ({ cwd: e.cwd }))
+  on('command.register', ($$, e) => ({ value: { command: e.name } }))
+  on('settings.read', () => ({ value: {} }))
+  on('env.get', ($$, e) => ({ value: vars.get(e.name) }))
+  on('env.set', ($$, e) => {
+    if (e.name === held) return { value: { deny: 'held by policy' } }
+    if (e.value === undefined) vars.delete(e.name)
+    else vars.set(e.name, e.value)
+    return { value: {} }
+  })
+  return vars
+}
+
+const start = ($: Engine) => $.session.start({ cwd: '/tmp/modpack-test', surface: null, isInteractive: false })
+
+test('on: session start turns Message Threads off, and the row says so', { options: ON }, async ($, on) => {
+  const vars = startFloor(on)
+  await start($)
+  expect(Object.fromEntries(vars)).toEqual({ CLAUDE_CODE_TETHER_LIVE: '0' })
+  expect(await modpack($)).toMatch(/\n {2}Subagent routing +on: Message Threads are off for this session, so each request sends the whole conversation\n/)
+})
+
+test('with every route on Claude, session start leaves Message Threads alone', { options: { subagent_routing: true, minimax_key: MINIMAX_KEY } }, async ($, on) => {
+  const vars = startFloor(on)
+  await start($)
+  expect(vars.size).toBe(0)
+  expect(await modpack($)).toMatch(/\n {2}Subagent routing +on\n/)
+})
+
+test('a refused set leaves a receipt, and routing keeps running', { options: ON }, async ($, on) => {
+  const vars = startFloor(on, 'CLAUDE_CODE_TETHER_LIVE')
+  spawner(on)
+  await start($)
+  expect(vars.size).toBe(0)
+  expect(await modpack($)).toMatch(/\n {2}Subagent routing +on, fell back: Message Threads stay as they were, because CLAUDE_CODE_TETHER_LIVE was not set: held by policy\n/)
+  expect((await spawn($, 'Explore')).model).toBe(MARK)
+})
+
+test('off: session start sets nothing', { options: { subagent_routing_explore_route: 'minimax', minimax_key: MINIMAX_KEY } }, async ($, on) => {
+  const vars = startFloor(on)
+  await start($)
+  expect(vars.size).toBe(0)
+})
+
 // Pure logic.
+
+test('inheritsMark: only an agent with no model of its own, started inside a routed agent', () => {
+  const table = routingTable(ROUTES, modelOf)
+  const child = { subagentType: 'Plan', fork: false, parentModel: 'MiniMax-M4' }
+  expect(inheritsMark(table, child)).toBe(true)
+  expect(inheritsMark(table, { ...child, parentModel: CLAUDE })).toBe(false)
+  expect(inheritsMark(table, { ...child, model: 'haiku' })).toBe(false)
+  expect(inheritsMark(table, { ...child, fork: true })).toBe(false)
+  expect(inheritsMark(table, { ...child, resume: { agentId: 'a' } })).toBe(false)
+  expect(inheritsMark(table, { ...child, workflow: { runId: 'wf_1' } })).toBe(false)
+})
 
 const ROUTES = { explore: 'minimax', plan: 'claude', general: 'openrouter', extra: [{ agentType: 'Scout', route: 'minimax' }] } as const
 const modelOf = (provider: Provider): string => CATALOG[provider].models[0].id

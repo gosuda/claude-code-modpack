@@ -12,8 +12,10 @@ import { outcomeOf, readStop, renderTranscript, skipOf, type Outcome } from './s
  * respond_stop).
  *
  * A failure never blocks: a skipped review, and the .catch, let the stop
- * settle, show a toast and leave a /modpack receipt. The judge settings ride
- * ctx.judge (core/judge.ts), so this feature has no settings of its own.
+ * settle, show a toast and leave a /modpack receipt. So does an interrupt: the
+ * wait for the judge ends when next.signal aborts, not at the judge's 90 s
+ * deadline. The judge settings ride ctx.judge (core/judge.ts), so this
+ * feature has no settings of its own.
  */
 export function installStopGate(on: On, settings: Enabled<'stop_gate'>, fellBack: (note: string) => void, ctx: FeatureContext): void {
   const { judge } = ctx
@@ -34,7 +36,8 @@ export function installStopGate(on: On, settings: Enabled<'stop_gate'>, fellBack
         const text = stop.kind === 'review' ? stop.text : renderTranscript(await $.session.messages())
         // Nothing to review, as respond_stop settles with no transcript.
         if (text.trim() === '') return next(e)
-        outcome = outcomeOf(await review($, judge, { route: 'stop', text }))
+        const result = await untilAborted(review($, judge, { route: 'stop', text }), next.signal)
+        outcome = result === null ? skipOf('the stop was interrupted') : outcomeOf(result)
         break
       }
       default: {
@@ -63,4 +66,19 @@ export function installStopGate(on: On, settings: Enabled<'stop_gate'>, fellBack
     $.ui.toast(skip.toast)
     return next(e)
   })
+}
+
+/** The work's value, or null once the signal aborts: the person interrupted, or a hook above settled first. */
+async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) return null
+  let end = (): void => {}
+  const aborted = new Promise<null>((resolve) => {
+    end = () => resolve(null)
+    signal.addEventListener('abort', end)
+  })
+  try {
+    return await Promise.race([work, aborted])
+  } finally {
+    signal.removeEventListener('abort', end)
+  }
 }

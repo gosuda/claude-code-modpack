@@ -494,6 +494,17 @@ test('every text sent passes the outbound gate first; the key rides the header a
   })
 })
 
+test("a review's question texts pass the outbound gate too, not only its subject", async () => {
+  const outbound = new Outbound(BASE)
+  // Words of the stop route's own questions, as a secret the masker finds would be.
+  outbound.maskWith((text) => text.replaceAll('defect', '$CCMP_TEST_1'))
+  const { host, sent } = fake()
+  expect((await review(host, client(BASE, new Receipts(), outbound), { route: 'stop', text: 'done' })).kind).toBe('scorecard')
+  const questions = JSON.stringify(bodyOf(sent[0]).questions)
+  expect(questions).toContain('$CCMP_TEST_1')
+  expect(questions).not.toContain('defect')
+})
+
 test('a gate that throws sends nothing; neither does a judge with no key', async () => {
   const outbound = new Outbound(BASE)
   outbound.maskWith(() => {
@@ -558,6 +569,16 @@ test('at most 8 calls are in flight in one load, across reviews and questions', 
     'No dimension shows a material defect (highest P(defect)=0.05).\nCompleteness was not judged: the subject was split into 20 parts.\nJudged by jev-1.14.0.',
   )
   expect(asked.every((result) => result.kind === 'answered')).toBe(true)
+})
+
+test('after a 401, the parts still waiting for a slot send nothing', async () => {
+  const { host, sent } = fake(async () => {
+    await settle()
+    return respond(401, '{"error":"bad key"}')
+  })
+  const text = ('x'.repeat(27_999) + '\n').repeat(MAX_IN_FLIGHT + 4)
+  expect(await review(host, client(BASE), { route: 'stop', text })).toEqual({ kind: 'skipped', reason: 'judge request failed: HTTP 401' })
+  expect(sent.length).toBe(MAX_IN_FLIGHT)
 })
 
 test('a call that waited past the deadline for a slot sends nothing', async () => {

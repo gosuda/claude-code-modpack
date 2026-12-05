@@ -4,9 +4,14 @@ import type { FeatureId } from './features'
 import type { Enabled } from './install'
 import { oneLine, type Receipts } from './receipts'
 import { startAskModel } from '../features/ask-model'
+import { startDecisionMemory } from '../features/decision-memory'
 import { startDiagramCheck } from '../features/diagram-check'
+import { startOmfg } from '../features/omfg'
+import { startPriorityReview } from '../features/priority-review'
 import { startPrivacy } from '../features/privacy'
 import { startSecretMasking, stopSecretMasking } from '../features/secret-masking'
+import { startSubagentRouting } from '../features/subagent-routing'
+import { startTurnWatchdog } from '../features/turn-watchdog'
 
 /**
  * Runs the session-start work of each running feature: registering a tool, a
@@ -27,6 +32,11 @@ import { startSecretMasking, stopSecretMasking } from '../features/secret-maskin
 export async function startFeatures($: EngineInterface, config: ModpackConfig, receipts: Receipts): Promise<void> {
   await Promise.all([
     // Each feature with start work adds its line here.
+    startOne(config, receipts, 'decision_memory', (settings, fellBack, note) => startDecisionMemory($, settings, fellBack, note)),
+    startOne(config, receipts, 'priority_review', (settings) => startPriorityReview($, settings)),
+    startOne(config, receipts, 'omfg', () => startOmfg($)),
+    startOne(config, receipts, 'turn_watchdog', (settings, fellBack) => startTurnWatchdog($, settings, fellBack)),
+    startOne(config, receipts, 'subagent_routing', (settings, fellBack, note) => startSubagentRouting($, settings, fellBack, note)),
     startOne(config, receipts, 'ask_model', (settings, fellBack) => startAskModel($, settings, fellBack)),
     startOne(config, receipts, 'diagram_check', (settings, fellBack) => startDiagramCheck($, fellBack)),
     startOne(config, receipts, 'privacy', (settings, fellBack, note) => startPrivacy($, settings, fellBack, note)),

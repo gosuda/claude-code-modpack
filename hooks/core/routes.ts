@@ -135,22 +135,20 @@ export type Completion =
 /**
  * What rewrite makes of an engine request:
  * - send: the provider's request, to pass to next in place of the engine's;
- * - answer: a count_tokens answer estimated here, to return without a send;
+ * - answer: a reply made here, to return without a send: a count_tokens
+ *   estimate, or an empty reply to a request that asks for no output;
  * - refuse: the cause, for a { deny }. The caller never sends the request to Claude instead.
- * - continued: the engine continued a conversation it keeps on Anthropic's
- *   server, so the body holds only the turns since the last answer, and no
- *   provider may get it. Seen live on Claude Code 2.1.337: an HTTP 400 that
- *   comes from the network makes the engine send the turn again whole, as a
- *   new thread; a 400 a hook answers itself does not (the engine reports that
- *   a hook stopped the request). Deny it with the reason until the caller can
- *   bring about that 400.
+ * - continued: the engine continued a conversation that Message Threads keep
+ *   on Anthropic's server, so the body holds only the turns since the last
+ *   answer, and no provider may get it. The caller refuses it and names its fix.
  *
- * receipt says, for count_tokens, which way it went. It is fixed per
- * provider and way, so a feature can hand it to fellBack on every call.
+ * receipt says, for count_tokens, which way it went; an empty reply leaves
+ * none. It is fixed per provider and way, so a feature can hand it to
+ * fellBack on every call.
  */
 export type Rewrite =
   | { readonly kind: 'send'; readonly url: string; readonly init: HttpInit; readonly receipt: string | null }
-  | { readonly kind: 'answer'; readonly response: HttpResponse; readonly receipt: string }
+  | { readonly kind: 'answer'; readonly response: HttpResponse; readonly receipt: string | null }
   | { readonly kind: 'refuse'; readonly reason: string }
   | { readonly kind: 'continued'; readonly reason: string }
 
@@ -415,6 +413,12 @@ function endpointOf(url: string): Endpoint | null {
 
 const utf8 = new TextEncoder()
 
+/** The reply to a request for no output: a Messages response with no content, cut at max_tokens. */
+function noOutput(model: string): HttpResponse {
+  const reply = { id: 'msg_cc_modpack_no_output', type: 'message', role: 'assistant', model, content: [], stop_reason: 'max_tokens', stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } }
+  return { status: 200, ok: true, headers: { 'content-type': 'application/json' }, text: JSON.stringify(reply) }
+}
+
 /**
  * An input-token estimate that errs high, so a context-window check that
  * relies on it compacts early rather than overflows: three UTF-8 bytes of the
@@ -504,7 +508,7 @@ export class Router {
     } catch {
       return { kind: 'refuse', reason: 'the request body is not JSON' }
     }
-    if (v.is(Continues, json)) return { kind: 'continued', reason: 'the request continues a conversation kept on Anthropic\'s server, which ' + route.spec.name + ' does not keep' }
+    if (v.is(Continues, json)) return { kind: 'continued', reason: 'the request continues a Message Threads conversation, which ' + route.spec.name + ' does not keep' }
     const parsed = v.safeParse(Body, json)
     if (!parsed.success) {
       // The path alone: an issue's message can quote the body.
@@ -512,8 +516,15 @@ export class Router {
       return { kind: 'refuse', reason: 'the request body is not a Messages request' + (at === '' ? '' : ' (at ' + at + ')') }
     }
     if (endpoint === 'messages' && parsed.output.max_tokens === undefined) return { kind: 'refuse', reason: 'the request has no max_tokens' }
-    // Seen live after a routed agent ends (Code Mode on): a request on the mark with max_tokens 0 and no stream.
-    if (endpoint === 'messages' && parsed.output.max_tokens === 0) return { kind: 'refuse', reason: 'the request asks for no output (max_tokens 0)' }
+    // Seen live as a routed agent ends: a request on the mark with max_tokens 0, no
+    // stream and a safeguards field, which asks Anthropic's server to review the agent's
+    // work for auto mode. No provider runs that review, so it gets an empty reply here
+    // and leaves no receipt; Claude Code then checks the work itself (seen live).
+    if (endpoint === 'messages' && parsed.output.max_tokens === 0) {
+      return parsed.output.stream === true
+        ? { kind: 'refuse', reason: 'the request asks for no output (max_tokens 0)' }
+        : { kind: 'answer', response: noOutput(parsed.output.model), receipt: null }
+    }
     let sent: ReturnType<typeof providerBody>
     try {
       sent = providerBody(parsed.output, route, endpoint, {

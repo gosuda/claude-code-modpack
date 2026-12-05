@@ -336,16 +336,34 @@ test('a refused rewrite names its cause and quotes nothing of the body', () => {
   expect(reason(router.rewrite({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', body: { base64: 'AAAA' } } }, 'zai'))).toBe('the request body is not text')
   expect(reason(router.rewrite({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', body: '{not json' } }, 'zai'))).toBe('the request body is not JSON')
   expect(reason(router.rewrite(engineRequest('/v1/messages', { model: 'm', max_tokens: 10 }), 'zai'))).toBe('the request body is not a Messages request (at messages)')
-  expect(reason(router.rewrite(engineRequest('/v1/messages', { ...ok, max_tokens: 0 }), 'zai'))).toBe('the request asks for no output (max_tokens 0)')
+  expect(reason(router.rewrite(engineRequest('/v1/messages', { ...ok, max_tokens: 0, stream: true }), 'zai'))).toBe('the request asks for no output (max_tokens 0)')
   const leaky = reason(router.rewrite(engineRequest('/v1/messages', { ...ok, messages: [{ role: 'secret ' + AWS_KEY, content: 'hi' }] }), 'zai'))
   expect(leaky).toBe('the request body is not a Messages request (at messages.0.role)')
   expect(reason(router.rewrite(engineRequest('/v1/messages', { model: 'm', messages: [] }), 'zai'))).toBe('the request has no max_tokens')
 })
 
-test('a request that continues a conversation kept on Anthropic\'s server is never sent', () => {
+test('a request for no output, which the engine sends on the mark as a routed agent ends, gets an empty reply here and no receipt', () => {
+  const asked = { model: 'MiniMax-M4', max_tokens: 0, system: 'Review the work.', messages: [{ role: 'user', content: 'hi' }], safeguards: [{ type: 'x' }] }
+  const result = routerWith({}).rewrite(engineRequest('/v1/messages', asked), 'minimax')
+  if (result.kind !== 'answer') throw new Error('expected an answer, got ' + result.kind)
+  expect(result.receipt).toBe(null)
+  expect([result.response.status, result.response.ok]).toEqual([200, true])
+  expect(JSON.parse(result.response.text)).toEqual({
+    id: 'msg_cc_modpack_no_output',
+    type: 'message',
+    role: 'assistant',
+    model: 'MiniMax-M4',
+    content: [],
+    stop_reason: 'max_tokens',
+    stop_sequence: null,
+    usage: { input_tokens: 0, output_tokens: 0 },
+  })
+})
+
+test('a request that continues a Message Threads conversation is never sent', () => {
   const router = routerWith({})
   const turn = { model: 'm', max_tokens: 10, messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_9', content: 'x' }] }] }
-  const reason = "the request continues a conversation kept on Anthropic's server, which MiniMax does not keep"
+  const reason = 'the request continues a Message Threads conversation, which MiniMax does not keep'
   expect(router.rewrite(engineRequest('/v1/messages', { ...turn, thread: { type: 'continue', previous_message_id: 'msg_1' } }), 'minimax')).toEqual({ kind: 'continued', reason })
   expect(router.rewrite(engineRequest('/v1/messages', { ...turn, previous_message_id: 'msg_1' }), 'minimax')).toEqual({ kind: 'continued', reason })
   expect(router.rewrite(engineRequest('/v1/messages', { ...turn, thread: { type: 'create' } }), 'minimax').kind).toBe('send')

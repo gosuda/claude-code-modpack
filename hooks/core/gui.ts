@@ -202,10 +202,11 @@ async function status($: EngineInterface, options: PluginOptions, parsed: ParseR
       ['DISABLE_TELEMETRY', telemetry ?? 'unset'],
       ['DISABLE_ERROR_REPORTING', errorReporting ?? 'unset'],
       ['DISABLE_NON_ESSENTIAL_MODEL_CALLS', modelCalls ?? 'unset'],
-      // The variable as set; the engine does not tell a plugin whether Code Mode is in effect.
       ['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE', codeMode ?? 'unset'],
     ]),
   )
+  // The engine does not tell a plugin whether Code Mode is in effect.
+  lines.push('  The Code Mode row shows the variable, not this session: claude -p runs without Code Mode whatever it says.')
 
   const warnings = [project, local].flatMap((line) => (line === undefined ? [] : [line]))
   if (warnings.length > 0) lines.push('', 'Warnings', ...warnings.map((line) => '  ' + line))

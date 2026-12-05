@@ -181,6 +181,54 @@ test('a gate that fails lets the stop settle, shows a notice and leaves a receip
   expect(await modpack($)).toMatch(/Stop gate +on, fell back: review skipped: the Stop gate failed: /)
 })
 
+test(
+  'an interrupt ends the wait for a judge that never answers: the stop settles with a notice and a receipt, not at the 90 s deadline',
+  {
+    options: ON,
+    // A hook above the pack's that settles first, as an interrupt does: the pack's next.signal aborts.
+    plugins: [
+      {
+        name: 'above',
+        tier: 'prepend',
+        register(on) {
+          on('classic.Stop', async ($, e, next) => {
+            void next(e).catch(() => undefined)
+            await $.clock.sleep(1_000)
+            return { additionalContext: ['above settled first'] }
+          })
+        },
+      },
+    ],
+  },
+  async ($, on) => {
+    const toasts: string[] = []
+    const sent: string[] = []
+    const clock = mock.clock(on, { now: 1_000 })
+    mock.env(on, {})
+    on('settings.read', () => ({ value: {} }))
+    on('ui.toast', ($$, e) => {
+      toasts.push(e.text)
+      return { value: undefined }
+    })
+    on('http.fetch', ($$, e) => {
+      sent.push(e.url)
+      return new Promise<never>(() => {})
+    })
+    on('classic.Stop', () => BENEATH)
+    const stopped = stop($, DONE)
+    // The pack's hook sends the review and waits for it.
+    await clock.settle()
+    expect(toasts).toEqual([])
+    // The hook above settles first, so the pack's next.signal aborts.
+    await clock.advance(1_000)
+    expect(await stopped).toEqual({ additionalContext: ['above settled first'] })
+    await clock.settle()
+    expect(sent).toEqual(['https://api.typesafe.ai/v1/systemone'])
+    expect(toasts).toEqual(['cc-modpack: Stop gate review skipped: the stop was interrupted.'])
+    expect(await modpack($)).toMatch(/Stop gate +on, fell back: review skipped: the stop was interrupted\n/)
+  },
+)
+
 test('readStop: an active stop chain settles; text is reviewed; no text falls back; any other shape is malformed', () => {
   expect(readStop({ stop_hook_active: true, last_assistant_message: DONE })).toEqual({ kind: 'settle' })
   expect(readStop({ stop_hook_active: false, last_assistant_message: DONE, background_tasks: [] })).toEqual({ kind: 'review', text: DONE })

@@ -27,11 +27,14 @@ export const INPUT_SCHEMA: Readonly<Record<string, unknown>> = {
   additionalProperties: false,
 }
 
+const ENGINE_WANTED = 'engine must be "d2" or "nomnoml"'
+const SOURCE_WANTED = 'source must be the diagram source as a string'
+
 // check_diagram's input as the call carries it; the call's own keys beside it are ignored.
-const CheckInput = v.object({
-  engine: v.picklist(ENGINES, 'engine must be "d2" or "nomnoml"'),
-  source: v.string('source must be the diagram source as a string'),
-})
+// A missing key gets the message a wrong value of it gets.
+const CheckInput = v.object({ engine: v.picklist(ENGINES, ENGINE_WANTED), source: v.string(SOURCE_WANTED) }, (issue) =>
+  issue.expected === '"engine"' ? ENGINE_WANTED : issue.expected === '"source"' ? SOURCE_WANTED : 'the input must be an object with engine and source',
+)
 
 /** check_diagram's input, or why the call is refused. */
 export type Input = { readonly kind: 'input'; readonly engine: Engine; readonly source: string } | { readonly kind: 'refused'; readonly reason: string }
