@@ -1,9 +1,12 @@
 import type { EngineInterface, On, PluginOptions, PluginState } from 'claude-code'
 import * as v from '../vendor/valibot/index.mjs'
-import { JUDGE_ORIGINS, refusal, type Issue, type ModpackConfig, type ParseResult } from './config'
+import { JUDGE_ORIGINS, refusal, type Issue, type ModpackConfig, type ParseResult, type Provider } from './config'
 import { FEATURES, GROUPS, PLUGIN, SECRET_KEYS, type OptionKey, type SecretKey } from './features'
-import { hiddenTools, type FeatureModules } from './install'
-import type { Receipts, Standing } from './receipts'
+import { hiddenTools, type FeatureContext, type FeatureModules } from './install'
+import { ask, type JudgeClient } from './judge'
+import type { Questions } from './judge.lib'
+import { oneLine, type Receipts, type Standing } from './receipts'
+import { CATALOG, type Router } from './routes'
 import { startFeatures } from './start'
 
 // Rows are keyed "<plugin>.<field>" and tools "mcp__<plugin>__<name>"; register runs before $ exists.
@@ -60,13 +63,14 @@ function refusedRow(label: string, issue: Issue): { readonly label: string; read
 
 /**
  * Registers the /config hooks, the hiding of tools whose feature is not
- * running, and /modpack.
+ * running, and /modpack. `ctx` is the load's install context: /modpack probe
+ * calls the judge and the routes it holds.
  *
  * /plugin configure saves values without config.set (docs/spikes.md S4d). A
  * row whose saved value parse refused shows, marked as refused, even while its
  * feature is off, and session start toasts the count of option problems.
  */
-export function gui(on: On, options: PluginOptions, parsed: ParseResult, modules: FeatureModules, receipts: Receipts): void {
+export function gui(on: On, options: PluginOptions, parsed: ParseResult, modules: FeatureModules, receipts: Receipts, ctx: FeatureContext): void {
   const shown = rowsShown(parsed.config)
   const refused = new Map<string, Issue>(parsed.issues.map((issue) => [issue.key, issue]))
 
@@ -74,7 +78,11 @@ export function gui(on: On, options: PluginOptions, parsed: ParseResult, modules
     const started = await next(e)
     $.ui.invalidate('config.describe')
     if (parsed.issues.length > 0) $.ui.toast(problemsToast(parsed.issues.length))
-    await $.command.register({ name: 'modpack', description: 'Show which cc-modpack features run, and what each fell back on.' })
+    await $.command.register({
+      name: 'modpack',
+      description: 'Show which cc-modpack features run, and what each fell back on. /modpack probe makes one paid call to each judge and provider in use.',
+      argumentHint: '[probe]',
+    })
     await startFeatures($, parsed.config, receipts)
     // A start that failed hides its tools, and the engine may have asked for the list already.
     $.ui.invalidate('tool.list')
@@ -104,10 +112,14 @@ export function gui(on: On, options: PluginOptions, parsed: ParseResult, modules
     return { value: listed.value.filter((tool) => !hidden.has(tool.name)) }
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: 'modpack' }, async ($) => ({
-    text: await status($, options, parsed, receipts),
+  // Plain /modpack only reads; /modpack probe alone calls out, after the person confirms.
+  on('command.run', { command: 'modpack' }, async ($, e) => ({
+    text: isProbe(e.args) ? await probe($, probeTargets(parsed.config, ctx)) : await status($, options, parsed, receipts),
     isTextDisplayOnly: true,
-  })).catch(() => ({ text: 'cc-modpack could not build its status.', isTextDisplayOnly: true }))
+  })).catch(($, e) => ({
+    text: isProbe(e.args) ? 'cc-modpack could not finish the probe.' : 'cc-modpack could not build its status.',
+    isTextDisplayOnly: true,
+  }))
 }
 
 function featureRow(isOn: boolean, standing: Standing): string {
@@ -226,4 +238,111 @@ async function status($: EngineInterface, options: PluginOptions, parsed: ParseR
   lines.push('', issues.length === 0 ? 'No option problems.' : 'Option problems (each uses its default)')
   lines.push(...issues.map((issue) => '  ' + issue.key + ': ' + issue.message))
   return lines.join('\n')
+}
+
+// /modpack probe
+
+const CONFIRM = 'Make the calls'
+const CANCEL = 'Cancel'
+const NOT_CALLED = 'Nothing was called.'
+// The probe's own fixed words: no text of the session leaves with them.
+const PROBE_STATE = { probe: 'This is a connection check from the cc-modpack plugin.' } as const
+const PROBE_QUESTIONS: Questions = { probe: { type: 'noul', instructions: 'Is the text in `probe` a connection check?' } }
+// Room for a model that thinks before it answers; still a tiny call.
+const PROBE_ASK = { prompt: 'Reply with the word ok.', maxTokens: 256, timeoutMs: 30_000 } as const
+const isProvider = (key: string): key is Provider => Object.hasOwn(CATALOG, key)
+const PROVIDERS: readonly Provider[] = Object.keys(CATALOG).filter(isProvider)
+
+function isProbe(args: string): boolean {
+  return args.trim() === 'probe'
+}
+
+/** One backend a switched-on feature uses: the judge, or a provider route. */
+type Target =
+  | { readonly kind: 'judge'; readonly name: string; readonly judge: JudgeClient }
+  | { readonly kind: 'route'; readonly name: string; readonly provider: Provider; readonly routes: Router }
+
+/** The backends the probe calls, each with a usable key, and the names of those in use that have none. */
+type Targets = { readonly calls: readonly Target[]; readonly keyless: readonly string[] }
+
+/**
+ * The backends the switched-on features use: the judge while a judge feature
+ * is on; every provider while Ask model is on, since a call may name any;
+ * and each provider a Subagent routing route names.
+ */
+function probeTargets(config: ModpackConfig, ctx: FeatureContext): Targets {
+  const calls: Target[] = []
+  const keyless: string[] = []
+  const { judge, routes } = ctx
+  if (judge !== undefined) {
+    const name = 'Judge (' + (judge.settings.backend === 'openrouter' ? 'OpenRouter' : 'TypeSafe') + ')'
+    if (judge.settings.key === null) keyless.push(name)
+    else calls.push({ kind: 'judge', name, judge })
+  }
+  const routing = config.subagent_routing
+  const routed = new Set(routing.enabled ? [routing.explore, routing.plan, routing.general, ...routing.extra.map((entry) => entry.route)] : [])
+  const settings = config.ask_model.enabled ? config.ask_model.routes : routing.enabled ? routing.routes : null
+  if (settings === null || routes === undefined) return { calls, keyless }
+  for (const provider of PROVIDERS) {
+    if (!config.ask_model.enabled && !routed.has(provider)) continue
+    const name = CATALOG[provider].name
+    if (settings[provider].key === null) keyless.push(name)
+    else calls.push({ kind: 'route', name, provider, routes })
+  }
+  return { calls, keyless }
+}
+
+/**
+ * /modpack probe: after the person confirms, one call to each backend in
+ * `targets`, all at once, and one row for each: ok with its time and the
+ * model that answered, or the cause it failed. A backend in use with no key
+ * gets a row and no call. Each call goes through the judge's or the routes'
+ * own client, which passes the text through the outbound gate and checks the
+ * answer. A judge that answers HTTP 401 or 403 stops for the load, as it does
+ * for any call. It never calls a usage or quota endpoint.
+ */
+async function probe($: EngineInterface, targets: Targets): Promise<string> {
+  const { calls, keyless } = targets
+  if (calls.length === 0) {
+    const why = keyless.length === 0 ? 'no switched-on feature calls a judge or a provider' : 'no usable key is set for ' + keyless.join(', ')
+    return 'Nothing to probe: ' + why + '. ' + NOT_CALLED
+  }
+  const names = calls.map((target) => target.name).join(', ')
+  const question = (calls.length === 1 ? 'Make one call, to ' : 'Make ' + calls.length + ' calls, one each to ') + names + '? Each may cost money.'
+  let answer: string
+  try {
+    answer = await $.ui.ask(question, { options: [CONFIRM, CANCEL], header: '/modpack' })
+  } catch {
+    // $.ui.ask rejects when dismissed, and in a -p run, where no surface is drawn.
+    const surfaces = await $.session.surfaces()
+    return surfaces.length === 0 ? 'The probe needs your go-ahead, and this run cannot ask for it (claude -p). ' + NOT_CALLED : 'Not confirmed. ' + NOT_CALLED
+  }
+  if (answer !== CONFIRM) return 'Not confirmed. ' + NOT_CALLED
+  const rows = await Promise.all(calls.map((target) => probeOne($, target)))
+  const unasked = keyless.map((name) => [name, 'not called: no usable key is set'] as const)
+  return ['Probe: one call to each judge and provider in use', ...table([...rows, ...unasked])].join('\n')
+}
+
+/** One backend's row: ok, how long the call took and the model that answered; or the cause it failed. */
+async function probeOne($: EngineInterface, target: Target): Promise<readonly [string, string]> {
+  const started = await $.clock.now()
+  const took = async (): Promise<string> => Math.round((await $.clock.now()) - started) + ' ms'
+  switch (target.kind) {
+    case 'judge': {
+      const answer = await ask($, target.judge, PROBE_STATE, PROBE_QUESTIONS)
+      if (answer.kind === 'unavailable') return [target.name, 'failed: ' + answer.reason]
+      return [target.name, 'ok in ' + (await took()) + ', answered by ' + answer.model]
+    }
+    case 'route': {
+      const done = await target.routes.complete((url, init) => $.http.fetch(url, init), target.provider, PROBE_ASK)
+      if (done.kind === 'failed') return [target.name, 'failed: ' + done.reason]
+      // The provider writes the model id: one line, as Ask model shows it.
+      const model = oneLine(done.model)
+      return [target.name, 'ok in ' + (await took()) + ', answered by ' + (model === '' ? 'a model it did not name' : model)]
+    }
+    default: {
+      const unknown: never = target
+      return unknown
+    }
+  }
 }

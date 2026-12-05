@@ -1,4 +1,6 @@
 // Written by dump.py from dstack-reflector's Python surface; README.md names the command.
+// dstack-reflector is Copyright 2025 cognitive-glitch, under the Apache License 2.0 (Apache-2.0);
+// this repository's NOTICE file credits it.
 // The test kit loads only code files, so the JSON it printed sits in this module.
 export const GOLDEN: unknown = {
  "thresholds": [

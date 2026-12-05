@@ -4,7 +4,7 @@ import { parse } from '../hooks/core/config'
 import { Outbound } from '../hooks/core/outbound'
 import { renderScorecard, type Answers, type Verdict } from '../hooks/core/judge.lib'
 import { installEditScorecard } from '../hooks/features/edit-scorecard'
-import { card, changeOf, holdMs, HOLD_MS, MARKS, skipLine, TurnChanges, type Label } from '../hooks/features/edit-scorecard.lib'
+import { card, changeOf, configFolder, holdMs, HOLD_MS, isClaudeFile, MARKS, skipLine, TurnChanges, type Label } from '../hooks/features/edit-scorecard.lib'
 import * as v from '../hooks/vendor/valibot/index.mjs'
 
 const KEY = 'ts-test-key-0123456789abcdef'
@@ -71,10 +71,10 @@ function tools(on: On, answer: (tool: string) => ToolCallResult = () => OK): str
   return ran
 }
 
-/** The floor every test stands on: a clock, the env, settings and the session's rows. */
-function floor(on: On): { readonly clock: MockClock; readonly rows: () => readonly { readonly type: string; readonly text: string; readonly agentId: string | undefined }[] } {
+/** The floor every test stands on: a clock, the env (by default only HOME, so Claude Code's folder is ~/.claude), settings and the session's rows. */
+function floor(on: On, env: Readonly<Record<string, string>> = { HOME: '/home/u' }): { readonly clock: MockClock; readonly rows: () => readonly { readonly type: string; readonly text: string; readonly agentId: string | undefined }[] } {
   const clock = mock.clock(on, { now: 1_000 })
-  mock.env(on, {})
+  mock.env(on, env)
   on('settings.read', () => ({ value: {} }))
   const session = mock.session(on)
   const rows = () =>
@@ -104,14 +104,16 @@ for (const [why, options] of [
   ['every switch is off', {}],
   ['only Plan scorecard uses the judge', { plan_scorecard: true, typesafe_key: KEY, edit_scorecard_cadence: 'turn-end' }],
 ] as const) {
-  test('off when ' + why + ': an edit runs and nothing is judged or shown', { options }, async ($, on) => {
+  test('off when ' + why + ': nothing is registered, so every edit tool runs and nothing is judged or shown', { options }, async ($, on) => {
     const { rows } = floor(on)
     const fake = judge(on)
     const ran = tools(on)
     on('turn.complete', ($$, e) => ({ text: e.answer }))
     expect(await edit($, '/w/a.ts', 'a', 'DEFECT')).toEqual(OK)
+    expect(await $.tool.call({ tool: 'Write', file_path: '/w/b.ts', content: 'DEFECT' })).toEqual(OK)
+    expect(await $.tool.call({ tool: 'NotebookEdit', notebook_path: '/w/n.ipynb', new_source: 'DEFECT' })).toEqual(OK)
     await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
-    expect(ran).toEqual(['Edit'])
+    expect(ran).toEqual(['Edit', 'Write', 'NotebookEdit'])
     expect(fake.judged).toEqual([])
     expect(rows()).toEqual([])
   })
@@ -232,6 +234,58 @@ test('a late card for a subagent goes to that agent while it runs, else to main'
     ['Edit scorecard ' + MARKS.FAIL + ' [/w/sub.ts] (arrived late):', 'running'],
     ['Edit scorecard ' + MARKS.FAIL + ' [/w/gone.ts] (arrived late):', undefined],
   ])
+})
+
+// Claude Code's own folder.
+
+for (const [cadence, options] of [
+  ['each edit', ON],
+  ['turn end', TURN_END],
+] as const) {
+  test(cadence + ": a memory or plan file in Claude Code's folder is not reviewed or shown; a project file and look-alikes are", { options }, async ($, on) => {
+    const { rows } = floor(on)
+    const fake = judge(on)
+    tools(on)
+    on('turn.complete', ($$, e) => ({ text: e.answer }))
+    expect(await $.tool.call({ tool: 'Write', file_path: '/home/u/.claude/projects/-w/memory/MEMORY.md', content: '- DEFECT note' })).toEqual(OK)
+    expect(await $.tool.call({ tool: 'Write', file_path: '/home/u/.claude/plans/quiet-plan.md', content: '# DEFECT plan' })).toEqual(OK)
+    expect(await edit($, '/home/u/.claude/./settings.json', 'a', 'DEFECT')).toEqual(OK)
+    await edit($, '/w/a.ts', 'a', 'b')
+    await edit($, '/home/u/.claude-old/x.ts', 'a', 'b')
+    await edit($, '/home/u/.claude/../w/c.ts', 'a', 'b')
+    await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    expect(fake.judged.map((judged) => judged.body.state['file'])).toEqual(['/w/a.ts', '/home/u/.claude-old/x.ts', '/home/u/.claude/../w/c.ts'])
+    expect(notices(rows()).length).toBe(3)
+  })
+}
+
+test("CLAUDE_CONFIG_DIR names Claude Code's folder in place of ~/.claude", { options: ON }, async ($, on) => {
+  floor(on, { HOME: '/home/u', CLAUDE_CONFIG_DIR: '/cfg/cc/' })
+  const fake = judge(on)
+  tools(on)
+  await $.tool.call({ tool: 'Write', file_path: '/cfg/cc/projects/-w/memory/MEMORY.md', content: 'a note' })
+  await $.tool.call({ tool: 'Write', file_path: '/home/u/.claude/plans/p.md', content: '# A plan' })
+  expect(fake.judged.map((judged) => judged.body.state['file'])).toEqual(['/home/u/.claude/plans/p.md'])
+})
+
+test("with Claude Code's folder unknown every file is reviewed, and /modpack says why", { options: ON }, async ($, on) => {
+  floor(on, {})
+  const fake = judge(on)
+  tools(on)
+  await $.tool.call({ tool: 'Write', file_path: '/home/u/.claude/plans/p.md', content: '# A plan' })
+  expect(fake.judged.length).toBe(1)
+  expect(await modpack($)).toMatch(
+    /\n {2}Edit scorecard +on, fell back: Claude Code's folder is unknown \(CLAUDE_CONFIG_DIR is not an absolute path, or HOME is not set\), so its files are reviewed too\n/,
+  )
+})
+
+test("configFolder and isClaudeFile read Claude Code's folder by spelling", () => {
+  expect([configFolder(undefined, '/home/u'), configFolder('', '/home/u/'), configFolder('/a/./b/../cfg/', '/home/u')]).toEqual(['/home/u/.claude', '/home/u/.claude', '/a/cfg'])
+  expect([configFolder('cfg', '/home/u'), configFolder(undefined, undefined), configFolder(undefined, 'home/u')]).toEqual([null, null, null])
+  const folder = '/home/u/.claude'
+  expect(['/home/u/.claude', '/home/u/.claude/plans/p.md', '/home/u//.claude/x', '/home/u/w/../.claude/x'].map((file) => isClaudeFile(file, folder))).toEqual([true, true, true, true])
+  expect(['/home/u/.claude-old/x', '/home/u/.claude/../x', '.claude/x', '/home/u/claude/x'].map((file) => isClaudeFile(file, folder))).toEqual([false, false, false, false])
+  expect(isClaudeFile('/home/u/.claude/x', null)).toBe(false)
 })
 
 // Turn end.

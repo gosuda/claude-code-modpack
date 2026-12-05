@@ -13,6 +13,7 @@
 
 import * as v from '../vendor/valibot/index.mjs'
 import { notice, type Verdict } from '../core/judge.lib'
+import { isInside, lexicalJoin } from './diagrams.lib'
 
 /** The tools whose calls change a file. */
 export const EDIT_TOOLS: readonly ['Edit', 'Write', 'NotebookEdit'] = ['Edit', 'Write', 'NotebookEdit']
@@ -61,6 +62,27 @@ export function changeOf(call: EditCall, result: unknown): Change | null {
       return unknown
     }
   }
+}
+
+/**
+ * Claude Code's own folder: CLAUDE_CONFIG_DIR when it is set, else ~/.claude,
+ * with "." and ".." folded. Null when the one that applies is not an
+ * absolute path, so no file counts as Claude Code's.
+ */
+export function configFolder(configDir: string | undefined, home: string | undefined): string | null {
+  if (configDir !== undefined && configDir !== '') return configDir.startsWith('/') ? lexicalJoin('/', configDir.split('/')) : null
+  return home !== undefined && home.startsWith('/') ? lexicalJoin('/', [...home.split('/'), '.claude']) : null
+}
+
+/**
+ * Whether an edit's file is Claude Code's own: memory, plans and other
+ * bookkeeping under its folder, which are not the person's work. A plan goes
+ * to Plan scorecard instead, so it is judged once. Read by spelling with "."
+ * and ".." folded, so a path that climbs out, or a folder whose name only
+ * starts the same, is the person's.
+ */
+export function isClaudeFile(file: string, folder: string | null): boolean {
+  return folder !== null && file.startsWith('/') && isInside(lexicalJoin('/', file.split('/')), folder)
 }
 
 /** One file's changes in a turn: their texts joined in order, and how many edits made them. */

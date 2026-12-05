@@ -1,5 +1,5 @@
-import type { On } from 'claude-code'
-import { expect, mock, test, type Engine, type Plugin } from 'claude-code/testing'
+import type { HttpInit, HttpResponse, On } from 'claude-code'
+import { expect, mock, test, type Engine, type MockClock, type Plugin } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
 import { FEATURES } from '../hooks/core/features'
 import { gui } from '../hooks/core/gui'
@@ -154,7 +154,7 @@ test('the tool list hides the tools of a feature that is off or failed, read eac
     ask_model: { tools: ['fake_ask'], install: () => {} },
   }
   install(parsed.config, modules, receipts, context())
-  gui(on, {}, parsed, modules, receipts)
+  gui(on, {}, parsed, modules, receipts, context())
   const names = ['mcp__cc-modpack__fake_loop', 'mcp__cc-modpack__fake_draw', 'mcp__cc-modpack__fake_ask', 'Bash']
   on('tool.list', {}, () => ({ value: names.map((name) => ({ name, description: name, mcp: name !== 'Bash' })) }))
   const listed = async (): Promise<readonly string[]> => ((await run($, 'list-tools')).text ?? '').split(',')
@@ -367,5 +367,156 @@ for (const { header, options, warns } of ATTRIBUTION_CASES) {
     const text = (await run($, 'modpack')).text ?? ''
     if (warns === null) expect(text).not.toContain('Warnings')
     else expect(text).toContain('\nWarnings\n  CLAUDE_CODE_ATTRIBUTION_HEADER is 0: in Claude Code 2.1.337 plugin model calls then fail with HTTP 429, so ' + warns + ' cannot run\n')
+  })
+}
+
+// /modpack probe
+
+const PROBE_KEYS = { typesafe_key: 'ts-probe-key-7c1e93d0a4', minimax_key: 'mm-probe-key-52b8f0c6e1', deepseek_key: 'ds-probe-key-0a6d4e9b37' } as const
+// Stop gate uses the judge. Subagent routing sends Explore to MiniMax and Plan to Z.ai, which has no key; DeepSeek has a key and no route.
+const PROBED = { stop_gate: true, subagent_routing: true, subagent_routing_explore_route: 'minimax', subagent_routing_plan_route: 'zai', ...PROBE_KEYS } as const
+const JUDGE = 'https://api.typesafe.ai/v1/systemone'
+const MINIMAX = 'https://api.minimax.io/anthropic/v1/messages'
+const DEEPSEEK = 'https://api.deepseek.com/anthropic/v1/messages'
+const CONFIRM_LABEL = 'Make the calls'
+const NOT_CONFIRMED = 'Not confirmed. Nothing was called.'
+
+type Fetched = { readonly url: string; readonly init: HttpInit }
+type Backend = { readonly delayMs: number; readonly response: HttpResponse }
+const reply = (status: number, body: unknown): HttpResponse => ({ status, ok: status >= 200 && status < 300, headers: { 'content-type': 'application/json' }, text: JSON.stringify(body) })
+const JUDGED = reply(200, { answers: { probe: { type: 'noul', noul: 0.97 } }, model: 'jev-1.14.0', usage: { input_tokens: 9 } })
+const completed = (model: string): HttpResponse =>
+  reply(200, { id: 'msg_probe', type: 'message', role: 'assistant', model, content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: { input_tokens: 7, output_tokens: 1 } })
+
+/**
+ * What sits beneath the pack for a probe: backends that answer by URL after
+ * their delay on the mocked clock, a person who answers the question with
+ * `answer` (null dismisses it, as a -p run refuses it), and the surfaces the
+ * session draws on.
+ */
+function probeFloor(
+  on: On,
+  answer: string | null,
+  surfaces: readonly ('terminal' | 'desktop')[],
+  backends: Readonly<Record<string, Backend>> = {},
+): { readonly clock: MockClock; readonly fetched: Fetched[]; readonly questions: string[] } {
+  const seen = { clock: mock.clock(on, { now: 5_000 }), fetched: [] as Fetched[], questions: [] as string[] }
+  mock.env(on, {})
+  on('settings.read', () => ({ value: {} }))
+  on('session.surfaces', () => ({ value: [...surfaces] }))
+  on('tool.call', { tool: 'AskUserQuestion' }, ($$, e) => {
+    const question = e.questions[0]?.question ?? ''
+    seen.questions.push(question)
+    return answer === null ? { deny: 'no one can answer' } : { result: { questions: [], answers: { [question]: answer } } }
+  })
+  on('http.fetch', async ($$, e) => {
+    seen.fetched.push({ url: e.url, init: e.init ?? {} })
+    const backend = backends[e.url]
+    if (backend === undefined) return { deny: 'no backend at ' + e.url }
+    await seen.clock.sleep(backend.delayMs)
+    return { value: backend.response }
+  })
+  return seen
+}
+
+/** /modpack probe, with the mocked clock moved far enough for every backend to answer. */
+async function runProbe($: Engine, clock: MockClock): Promise<string> {
+  const pending = $.command.run({ command: 'modpack', args: ' probe ', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
+  await clock.settle()
+  await clock.advance(1_000)
+  return (await pending).text ?? ''
+}
+
+const sentBody = (call: Fetched | undefined): unknown => JSON.parse(typeof call?.init.body === 'string' ? call.init.body : 'null')
+
+test('plain /modpack asks nothing and calls nothing, with judge and route features on and their keys set', { options: { ...PROBED, ask_model: true } }, async ($, on) => {
+  const { fetched, questions } = probeFloor(on, CONFIRM_LABEL, ['terminal'], { [JUDGE]: { delayMs: 0, response: JUDGED } })
+  expect((await run($, 'modpack')).text ?? '').toMatch(/Stop gate +on\n/)
+  expect([fetched, questions]).toEqual([[], []])
+})
+
+test('/modpack probe asks first, names each call, and a no calls nothing', { options: PROBED }, async ($, on) => {
+  const { clock, fetched, questions } = probeFloor(on, 'Cancel', ['terminal'])
+  expect(await runProbe($, clock)).toBe(NOT_CONFIRMED)
+  expect(questions).toEqual(['Make 2 calls, one each to Judge (TypeSafe), MiniMax? Each may cost money.'])
+  expect(fetched).toEqual([])
+})
+
+test('/modpack probe takes only the confirm label: text typed under Other calls nothing', { options: PROBED }, async ($, on) => {
+  const { clock, fetched } = probeFloor(on, CONFIRM_LABEL + ', but only the judge', ['terminal'])
+  expect(await runProbe($, clock)).toBe(NOT_CONFIRMED)
+  expect(fetched).toEqual([])
+})
+
+test('/modpack probe, confirmed, makes one call to each backend in use and shows its time and the model that answered', { options: PROBED }, async ($, on) => {
+  const { clock, fetched } = probeFloor(on, CONFIRM_LABEL, ['terminal'], {
+    [JUDGE]: { delayMs: 120, response: JUDGED },
+    [MINIMAX]: { delayMs: 340, response: completed('MiniMax-M4') },
+  })
+  const text = await runProbe($, clock)
+  expect(text.split('\n')[0]).toBe('Probe: one call to each judge and provider in use')
+  expect(text).toMatch(/\n {2}Judge \(TypeSafe\) +ok in 120 ms, answered by jev-1\.14\.0\n/)
+  expect(text).toMatch(/\n {2}MiniMax +ok in 340 ms, answered by MiniMax-M4\n/)
+  expect(text).toMatch(/\n {2}Z\.ai +not called: no usable key is set$/)
+  expect(text).not.toContain('DeepSeek')
+  // One call each, with its own key, no redirect followed, and only the probe's own words.
+  expect(fetched.map((call) => call.url).sort()).toEqual([JUDGE, MINIMAX].sort())
+  const judged = fetched.find((call) => call.url === JUDGE)
+  const routed = fetched.find((call) => call.url === MINIMAX)
+  expect([judged?.init.headers?.['Authorization'], judged?.init.redirect]).toEqual(['Bearer ' + PROBE_KEYS.typesafe_key, 'manual'])
+  expect([routed?.init.headers?.['authorization'], routed?.init.redirect]).toEqual(['Bearer ' + PROBE_KEYS.minimax_key, 'manual'])
+  expect(sentBody(judged)).toEqual({
+    model: 'jev-1.14.0',
+    state: { probe: 'This is a connection check from the cc-modpack plugin.' },
+    questions: { probe: { type: 'noul', instructions: 'Is the text in `probe` a connection check?' } },
+  })
+  expect(sentBody(routed)).toEqual({ model: 'MiniMax-M4', max_tokens: 256, messages: [{ role: 'user', content: 'Reply with the word ok.' }] })
+  expect(text.includes(PROBE_KEYS.typesafe_key) || text.includes(PROBE_KEYS.minimax_key)).toBe(false)
+})
+
+test('/modpack probe shows the cause of each backend that fails, checked by the core parsers, beside one that answers', { options: { ...PROBED, subagent_routing_plan_route: 'deepseek' } }, async ($, on) => {
+  const { clock } = probeFloor(on, CONFIRM_LABEL, ['terminal'], {
+    // A number outside [0, 1] is no answer.
+    [JUDGE]: { delayMs: 50, response: reply(200, { answers: { probe: { type: 'noul', noul: 1.5 } }, model: 'jev-1.14.0' }) },
+    [MINIMAX]: { delayMs: 80, response: reply(401, { error: { message: 'invalid api key' } }) },
+    [DEEPSEEK]: { delayMs: 200, response: completed('deepseek-v4-pro') },
+  })
+  const text = await runProbe($, clock)
+  expect(text).toMatch(/\n {2}Judge \(TypeSafe\) +failed: judge answer was malformed\n/)
+  expect(text).toMatch(/\n {2}MiniMax +failed: MiniMax answered 401: invalid api key\n/)
+  expect(text).toMatch(/\n {2}DeepSeek +ok in 200 ms, answered by deepseek-v4-pro$/)
+})
+
+test('/modpack probe with Ask model on calls every provider whose key is set, since a call may name any', { options: { ask_model: true, ...PROBE_KEYS } }, async ($, on) => {
+  const { clock, fetched, questions } = probeFloor(on, CONFIRM_LABEL, ['terminal'], {
+    [MINIMAX]: { delayMs: 10, response: completed('MiniMax-M4') },
+    [DEEPSEEK]: { delayMs: 10, response: completed('deepseek-v4-pro') },
+  })
+  const text = await runProbe($, clock)
+  expect(questions).toEqual(['Make 2 calls, one each to MiniMax, DeepSeek? Each may cost money.'])
+  expect(fetched.map((call) => call.url)).toEqual([MINIMAX, DEEPSEEK])
+  for (const name of ['Moonshot', 'Z\\.ai', 'OpenRouter']) expect(text).toMatch(new RegExp('\\n {2}' + name + ' +not called: no usable key is set(\\n|$)'))
+})
+
+for (const [why, options, expected] of [
+  ['no key is set', { stop_gate: true, subagent_routing: true, subagent_routing_explore_route: 'minimax' }, 'Nothing to probe: no usable key is set for Judge (TypeSafe), MiniMax. Nothing was called.'],
+  ['no feature uses a backend', { loop_guard: true, ...PROBE_KEYS }, 'Nothing to probe: no switched-on feature calls a judge or a provider. Nothing was called.'],
+] as const) {
+  test('/modpack probe when ' + why + ' asks nothing and calls nothing', { options }, async ($, on) => {
+    const { clock, fetched, questions } = probeFloor(on, CONFIRM_LABEL, ['terminal'], { [JUDGE]: { delayMs: 0, response: JUDGED } })
+    expect(await runProbe($, clock)).toBe(expected)
+    expect([fetched, questions]).toEqual([[], []])
+  })
+}
+
+for (const [why, surfaces, expected] of [
+  ['in claude -p, where no one can confirm, refuses with that reason', [], 'The probe needs your go-ahead, and this run cannot ask for it (claude -p). Nothing was called.'],
+  ['dismissed at the terminal is not confirmed', ['terminal'], NOT_CONFIRMED],
+] as const) {
+  test('/modpack probe ' + why + ', and calls nothing', { options: PROBED }, async ($, on) => {
+    const { clock, fetched, questions } = probeFloor(on, null, surfaces, { [JUDGE]: { delayMs: 0, response: JUDGED } })
+    expect(await runProbe($, clock)).toBe(expected)
+    expect(questions.length).toBe(1)
+    expect(fetched).toEqual([])
   })
 }

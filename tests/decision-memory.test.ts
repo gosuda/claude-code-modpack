@@ -612,7 +612,8 @@ test('a consolidation runs when due: it claims the window, sends the list, the d
 })
 
 test('the consolidation input passes the outbound gate, so a key the record holds never reaches the model', { options: { ...ON, decision_memory_consolidate_minutes: 1 } }, async ($, on) => {
-  const key = 'AKIAW7VFY3K8Q2M5XZ1R'
+  // AWS's documented example access key id.
+  const key = 'AKIAIOSFODNN7EXAMPLE'
   const waiting = memoryOf({ ...KEPT, consolidatedAt: 0, queue: [delta(1, { statement: 'Deploys use the service key ' + key + '.', evidence: key })] })
   const { asked, clock } = floor(on, () => answered(list(KEPT.decisions)), { [KEY]: waiting })
   await start($)

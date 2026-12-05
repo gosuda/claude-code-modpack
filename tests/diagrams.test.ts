@@ -1,5 +1,5 @@
 import type { On, RenderElement } from 'claude-code'
-import { expect, mock, test, type Engine } from 'claude-code/testing'
+import { expect, mock, test, type Engine, type MockClock } from 'claude-code/testing'
 import {
   addsMermaid,
   countMermaid,
@@ -166,12 +166,32 @@ test('paths: an exempt path resolves by its root, a join folds "." and ".." by s
   expect(isInside('/anything', '/')).toBe(true)
 })
 
+const READ_QUOTE_EDIT = 'When the user asks you to read, quote or edit an existing Mermaid file, do it: the interface shows a notice in place of each Mermaid diagram.'
+
+test('the steer asks for D2 or nomnoml for every new diagram, never Mermaid, and lets an existing Mermaid file be read, quoted or edited', () => {
+  expect(steerText('d2', 'block', false).split('\n').slice(0, 8)).toEqual([
+    '## Diagrams',
+    '',
+    'To show a diagram, write it in a fenced code block. The interface draws these as pictures:',
+    '- `d2` for architecture, flows, sequence and state diagrams, and anything grouped in containers.',
+    '- `nomnoml` for UML class diagrams and small graphs.',
+    'Use `d2` when either fits. Draw every new diagram this way, never in Mermaid: Mermaid is not drawn here, and outside the paths the user exempts, a file write that adds a Mermaid diagram or writes a .mmd or .mermaid file is refused.',
+    READ_QUOTE_EDIT,
+    '',
+  ])
+  expect(steerText('nomnoml', 'steer', true).split('\n').slice(5, 7)).toEqual([
+    'Use `nomnoml` when either fits. Draw every new diagram this way, never in Mermaid: Mermaid is not drawn here.',
+    READ_QUOTE_EDIT,
+  ])
+})
+
 test('the steer names the default engine, holds no Mermaid fence, and names check_diagram only with Diagram check on', () => {
   for (const engine of ['d2', 'nomnoml'] as const) {
     for (const policy of ['block', 'steer'] as const) {
       for (const isCheckOn of [true, false]) {
         const text = steerText(engine, policy, isCheckOn)
         expect(text).toContain('Use `' + engine + '` when either fits.')
+        expect(text).toContain(READ_QUOTE_EDIT)
         expect(text.includes('check_diagram')).toBe(isCheckOn)
         expect(text.includes('is refused')).toBe(policy === 'block')
         expect(countMermaid(text)).toBe(0)
@@ -546,6 +566,49 @@ test('a reply with Mermaid asks once for a redraw, the reply to that never asks,
   await finish($, MERMAID, 'agent-1')
   expect(submitted.length).toBe(1)
   await finish($, '> ' + F + 'mermaid\n> A --> B\n> ' + F + '\n')
+  expect(submitted.length).toBe(2)
+})
+
+/**
+ * A prompt beneath the pack that waits, as Claude Code's queue makes a
+ * prompt wait behind one queued before it: it enters when the test moves
+ * the clock QUEUED_MS.
+ */
+const QUEUED_MS = 60_000
+function queuedPrompts(on: On): { readonly clock: MockClock; readonly submitted: string[] } {
+  const seen = { clock: mock.clock(on, { now: 1_000 }), submitted: [] as string[] }
+  on('turn.complete', ($$, e) => ({ text: e.answer }))
+  on('prompt.submit', async ($$, e) => {
+    seen.submitted.push(e.text)
+    await seen.clock.sleep(QUEUED_MS)
+    return { text: e.text }
+  })
+  return seen
+}
+
+test('a reply to a prompt queued before the redraw request is not its answer: only the redraw\'s own reply goes unchecked', { options: ON }, async ($, on) => {
+  const { clock, submitted } = queuedPrompts(on)
+  await finish($, 'Here it is:\n' + MERMAID)
+  expect(submitted).toEqual([REDRAW])
+  // The replies to two prompts queued first, Mermaid too: the redraw still waits, so no second request.
+  await finish($, MERMAID)
+  await finish($, MERMAID)
+  expect(submitted.length).toBe(1)
+  // The redraw enters; its own reply, Mermaid again, asks no more.
+  await clock.advance(QUEUED_MS)
+  await finish($, MERMAID)
+  expect(submitted.length).toBe(1)
+  // A later reply asks again.
+  await finish($, MERMAID)
+  expect(submitted.length).toBe(2)
+})
+
+test('the redraw\'s own turn clears the request however it ends, so a later Mermaid reply asks again', { options: ON }, async ($, on) => {
+  const submitted = prompts(on)
+  await finish($, MERMAID)
+  expect(submitted.length).toBe(1)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: true, turnId: 't', reason: 'aborted' })
+  await finish($, MERMAID)
   expect(submitted.length).toBe(2)
 })
 

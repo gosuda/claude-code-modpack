@@ -31,6 +31,8 @@ MIT License; full text in hooks/vendor/nomnoml/LICENSE-graphre
 resvg-wasm 2.6.2 (@resvg/resvg-wasm), in hooks/vendor/resvg/, unchanged
 Mozilla Public License 2.0; full text in hooks/vendor/resvg/LICENSE
 Its source code is at https://github.com/yisibl/resvg-js, tag v2.6.2.
+The Rust crates compiled into it, with their licenses and notices, are listed
+at the end of this file.
 
 Noto Sans 2.004 (NotoSans-Regular.ttf), in hooks/vendor/font/
 Copyright 2015 Google LLC. All Rights Reserved.
@@ -193,3 +195,283 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Loop guard, Secret masking, Turn watchdog and the outbound gate's key formats
+follow the behaviour that dalgona's spec documents describe. They are
+reimplemented from those documents, and no dalgona code is copied:
+- Loop guard, in hooks/features/loop-guard.lib.ts: docs/dal/spec/approvals.md.
+- Secret masking, in hooks/features/secret-masking.lib.ts, and the key formats
+  of the outbound gate, in hooks/core/outbound.ts: docs/dal/spec/secrets.md.
+- Turn watchdog, in hooks/features/turn-watchdog.lib.ts:
+  docs/dal/spec/advisor.md.
+
+The crates compiled into resvg-wasm
+
+hooks/vendor/resvg/index_bg.wasm is compiled from resvg-js 2.6.2 and the Rust
+crates below. resvg-js keeps no Cargo.lock in git, so this list is rebuilt from
+its Cargo.toml: the dependency graph for wasm32-unknown-unknown, without
+proc-macro and build-only crates. Each crates.io crate is at the newest version
+that its requirements allowed and crates.io had published by 2024-03-26 at
+13:43:40 UTC, when @resvg/resvg-wasm 2.6.2 was published. The resvg and woff2
+crates come from git, at the commits the binary names.
+
+Named marks the 45 crates the binary itself names. Its source paths name 38
+crates.io crates at the versions listed and the six git crates at the commits
+given below, and its producers section names wasm-bindgen 0.2.92. The binary
+may hold no code of the others. License is the license each crate's Cargo.toml
+declares, which for every crates.io crate is the license crates.io shows. Where
+a crate offers a choice, Used under names the license this product takes. The
+full text of Apache-2.0 is in LICENSE. None of these crates ships a NOTICE
+file.
+
+Crate                    Version  License                   Used under   Named
+adler                    1.0.2    0BSD OR MIT OR Apache-2.0 Apache-2.0
+adler32                  1.2.0    Zlib                      Zlib         *
+aho-corasick             1.1.3    Unlicense OR MIT          MIT
+alloc-no-stdlib          2.0.4    BSD-3-Clause              BSD-3-Clause *
+alloc-stdlib             0.2.2    BSD-3-Clause              BSD-3-Clause
+anstream                 0.6.13   MIT OR Apache-2.0         Apache-2.0
+anstyle                  1.0.6    MIT OR Apache-2.0         Apache-2.0
+anstyle-parse            0.2.3    MIT OR Apache-2.0         Apache-2.0
+anstyle-query            1.0.2    MIT OR Apache-2.0         Apache-2.0
+arrayref                 0.3.7    BSD-2-Clause              BSD-2-Clause
+arrayvec                 0.5.2    MIT/Apache-2.0            Apache-2.0
+arrayvec                 0.7.4    MIT OR Apache-2.0         Apache-2.0   *
+base64                   0.21.7   MIT OR Apache-2.0         Apache-2.0   *
+bitflags                 1.3.2    MIT/Apache-2.0            Apache-2.0
+bitvec                   1.0.1    MIT                       MIT          *
+brotli                   3.5.0    BSD-3-Clause OR MIT       BSD-3-Clause
+brotli-decompressor      2.5.1    BSD-3-Clause/MIT          BSD-3-Clause *
+bytemuck                 1.15.0   Zlib OR Apache-2.0 OR MIT Apache-2.0   *
+bytes                    1.6.0    MIT                       MIT          *
+cfg-if                   1.0.0    MIT/Apache-2.0            Apache-2.0
+color_quant              1.1.0    MIT                       MIT
+colorchoice              1.0.0    MIT OR Apache-2.0         Apache-2.0
+crc32fast                1.4.0    MIT OR Apache-2.0         Apache-2.0
+data-url                 0.2.0    MIT OR Apache-2.0         Apache-2.0   *
+deflate                  1.0.0    MIT/Apache-2.0            Apache-2.0   *
+env_filter               0.1.0    MIT OR Apache-2.0         Apache-2.0
+env_logger               0.11.3   MIT OR Apache-2.0         Apache-2.0
+flate2                   1.0.28   MIT OR Apache-2.0         Apache-2.0   *
+float-cmp                0.9.0    MIT                       MIT
+fontdb                   0.14.1   MIT                       MIT          *
+four-cc                  0.3.0    MIT/Apache-2.0            Apache-2.0
+funty                    2.0.0    MIT                       MIT
+futures                  0.3.30   MIT OR Apache-2.0         Apache-2.0
+futures-channel          0.3.30   MIT OR Apache-2.0         Apache-2.0
+futures-core             0.3.30   MIT OR Apache-2.0         Apache-2.0
+futures-executor         0.3.30   MIT OR Apache-2.0         Apache-2.0
+futures-io               0.3.30   MIT OR Apache-2.0         Apache-2.0
+futures-sink             0.3.30   MIT OR Apache-2.0         Apache-2.0
+futures-task             0.3.30   MIT OR Apache-2.0         Apache-2.0
+futures-util             0.3.30   MIT OR Apache-2.0         Apache-2.0
+gif                      0.12.0   MIT/Apache-2.0            Apache-2.0   *
+humantime                2.1.0    MIT/Apache-2.0            Apache-2.0
+imagesize                0.12.0   MIT                       MIT          *
+itoa                     1.0.11   MIT OR Apache-2.0         Apache-2.0
+jpeg-decoder             0.3.1    MIT OR Apache-2.0         Apache-2.0   *
+js-sys                   0.3.69   MIT OR Apache-2.0         Apache-2.0
+kurbo                    0.9.5    MIT/Apache-2.0            Apache-2.0   *
+kurbo                    0.10.4   MIT OR Apache-2.0         Apache-2.0
+log                      0.4.21   MIT OR Apache-2.0         Apache-2.0
+memchr                   2.7.1    Unlicense OR MIT          MIT
+miniz_oxide              0.5.4    MIT OR Zlib OR Apache-2.0 Apache-2.0   *
+miniz_oxide              0.7.2    MIT OR Zlib OR Apache-2.0 Apache-2.0   *
+pathfinder_color         0.5.0    MIT/Apache-2.0            Apache-2.0
+pathfinder_content       0.5.0    MIT/Apache-2.0            Apache-2.0   *
+pathfinder_geometry      0.5.1    MIT/Apache-2.0            Apache-2.0
+pathfinder_simd          0.5.2    MIT/Apache-2.0            Apache-2.0
+pico-args                0.5.0    MIT                       MIT
+pin-project-lite         0.2.13   Apache-2.0 OR MIT         Apache-2.0
+pin-utils                0.1.0    MIT OR Apache-2.0         Apache-2.0
+png                      0.17.5   MIT OR Apache-2.0         Apache-2.0   *
+radium                   0.7.0    MIT                       MIT
+rctree                   0.5.0    MIT                       MIT          *
+regex                    1.10.4   MIT OR Apache-2.0         Apache-2.0
+regex-automata           0.4.6    MIT OR Apache-2.0         Apache-2.0
+regex-syntax             0.8.2    MIT OR Apache-2.0         Apache-2.0
+resvg                    0.34.1   MPL-2.0                   MPL-2.0      *
+rgb                      0.8.37   MIT                       MIT
+roxmltree                0.18.1   MIT OR Apache-2.0         Apache-2.0   *
+rustybuzz                0.7.0    MIT                       MIT          *
+ryu                      1.0.17   Apache-2.0 OR BSL-1.0     Apache-2.0
+safer-bytes              0.2.0    MIT                       MIT
+serde                    1.0.197  MIT OR Apache-2.0         Apache-2.0
+serde_json               1.0.115  MIT OR Apache-2.0         Apache-2.0   *
+simplecss                0.2.1    MIT/Apache-2.0            Apache-2.0   *
+siphasher                0.3.11   MIT/Apache-2.0            Apache-2.0
+slab                     0.4.9    MIT                       MIT
+slotmap                  1.0.7    Zlib                      Zlib         *
+smallvec                 1.13.2   MIT OR Apache-2.0         Apache-2.0   *
+strict-num               0.1.1    MIT                       MIT
+svgtypes                 0.11.0   MIT/Apache-2.0            Apache-2.0   *
+svgtypes                 0.14.0   MIT/Apache-2.0            Apache-2.0   *
+tap                      1.0.1    MIT                       MIT
+thiserror                1.0.58   MIT OR Apache-2.0         Apache-2.0
+tiny-skia                0.10.0   BSD-3-Clause              BSD-3-Clause *
+tiny-skia-path           0.10.0   BSD-3-Clause              BSD-3-Clause *
+tinyvec                  1.6.0    Zlib OR Apache-2.0 OR MIT Apache-2.0   *
+tinyvec_macros           0.1.1    MIT OR Apache-2.0 OR Zlib Apache-2.0
+ttf-parser               0.18.1   MIT OR Apache-2.0         Apache-2.0   *
+ttf-parser               0.19.2   MIT OR Apache-2.0         Apache-2.0
+unicode-bidi             0.3.15   MIT OR Apache-2.0         Apache-2.0   *
+unicode-bidi-mirroring   0.1.0    MIT/Apache-2.0            Apache-2.0
+unicode-ccc              0.1.2    MIT/Apache-2.0            Apache-2.0
+unicode-general-category 0.6.0    Apache-2.0                Apache-2.0   *
+unicode-script           0.5.6    MIT OR Apache-2.0         Apache-2.0
+unicode-vo               0.1.0    MIT/Apache-2.0            Apache-2.0
+usvg                     0.34.1   MPL-2.0                   MPL-2.0      *
+usvg-parser              0.34.0   MPL-2.0                   MPL-2.0      *
+usvg-text-layout         0.34.0   MPL-2.0                   MPL-2.0      *
+usvg-tree                0.34.0   MPL-2.0                   MPL-2.0      *
+utf8parse                0.2.1    Apache-2.0 OR MIT         Apache-2.0
+wasm-bindgen             0.2.92   MIT OR Apache-2.0         Apache-2.0   *
+weezl                    0.1.8    MIT OR Apache-2.0         Apache-2.0   *
+woff2                    0.3.0    Apache-2.0                Apache-2.0   *
+wyz                      0.5.1    MIT                       MIT
+xmlparser                0.13.6   MIT/Apache-2.0            Apache-2.0   *
+xmlwriter                0.1.0    MIT                       MIT          *
+
+The Rust standard library is compiled in too: core, alloc and std of rustc
+1.76.0-nightly (d86d65bbc 2023-12-10), with the hashbrown 0.14.3 that std
+bundles. Each is MIT OR Apache-2.0, used under Apache-2.0.
+
+The MPL-2.0 parts are resvg-js and five crates from
+https://github.com/zimond/resvg at commit
+3495d8705b302d6d266748516973606ca9657906: resvg, usvg, usvg-parser,
+usvg-text-layout and usvg-tree. Their source code is at that commit, and
+resvg-js's at https://github.com/yisibl/resvg-js, tag v2.6.2. The full text of
+the license is in hooks/vendor/resvg/LICENSE. woff2 comes from
+https://github.com/yisibl/woff2-rs at commit
+88cce4cd07da2c3f35839068c6f73672700cfc8b.
+
+The notices that the BSD and MIT licenses require in a binary follow.
+
+alloc-no-stdlib 2.0.4, alloc-stdlib 0.2.2, brotli 3.5.0 and brotli-decompressor
+2.5.1, under the BSD 3-Clause License. alloc-stdlib ships no license file; this
+text is the LICENSE of its repository,
+https://github.com/dropbox/rust-alloc-no-stdlib.
+
+Copyright (c) 2016 Dropbox, Inc.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+tiny-skia 0.10.0 and tiny-skia-path 0.10.0, under the BSD 3-Clause License:
+
+Copyright (c) 2011 Google Inc. All rights reserved.
+Copyright (c) 2020 Yevhenii Reizner All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived
+    from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+arrayref 0.3.7, under the BSD 2-Clause License:
+
+Copyright (c) 2015 David Roundy <roundyd@physics.oregonstate.edu>
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the
+   distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+These crates are under the MIT License, each with the copyright notice it ships:
+- aho-corasick 1.1.3 and memchr 2.7.1: Copyright (c) 2015 Andrew Gallant
+- bitvec 1.0.1 and wyz 0.5.1: Copyright (c) 2018 myrrlyn (Alexander Payne)
+- bytes 1.6.0: Copyright (c) 2018 Carl Lerche
+- color_quant 1.1.0: Copyright (c) 2016 PistonDevelopers
+- float-cmp 0.9.0: Copyright (c) 2014-2020 Optimal Computing (NZ) Ltd
+- fontdb 0.14.1: Copyright (c) 2020 Yevhenii Reizner
+- funty 2.0.0: Copyright (c) 2020 myrrlyn (Alexander Payne)
+- imagesize 0.12.0: Copyright (c) 2017 Maiddog
+- pico-args 0.5.0: Copyright (c) 2019 Yevhenii Reizner
+- radium 0.7.0: Copyright (c) 2019 kneecaw (Nika Layzell)
+- rctree 0.5.0: Copyright (c) 2018 Simon Sapin; Copyright (c) 2018 Yevhenii
+  Reizner
+- rgb 0.8.37: Copyright (c) 2019 Kornel
+- rustybuzz 0.7.0: Copyright (c) HarfBuzz developers; Copyright (c) 2020
+  Evgeniy Reizner
+- slab 0.4.9: Copyright (c) 2019 Carl Lerche
+- strict-num 0.1.1: Copyright (c) 2022 Yevhenii Reizner
+- tap 1.0.1: Copyright (c) 2017 Elliot Linder <darfink@gmail.com>
+- xmlwriter 0.1.0: Copyright (c) 2019 Reizner Evgeniy
+- safer-bytes 0.2.0 ships no license file and no copyright notice. Its
+  Cargo.toml declares MIT, and its source is at
+  https://github.com/danieleades/safer-bytes.
+
+MIT License:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+adler32 1.2.0 and slotmap 1.0.7 are under the zlib License, which asks for no
+notice in a binary. adler32: (C) 2016 Remi Rampin and adler32-rs contributors,
+and, for the zlib C code it ports, (C) 1995-2017 Jean-loup Gailly and Mark
+Adler. slotmap: Copyright (c) 2021 Orson Peters.

@@ -276,14 +276,15 @@ export function pictureBox(size: Size, columns: number, viewport: Viewport): Box
 
 /** The system prompt section, the same text for every request of a load. */
 export function steerText(engine: DrawnEngine, policy: 'block' | 'steer', isCheckOn: boolean): string {
-  const refused = policy === 'block' ? ', and a file write that adds a Mermaid diagram is refused' : ''
+  const refused = policy === 'block' ? ', and outside the paths the user exempts, a file write that adds a Mermaid diagram or writes a .mmd or .mermaid file is refused' : ''
   return [
     '## Diagrams',
     '',
     'To show a diagram, write it in a fenced code block. The interface draws these as pictures:',
     '- `d2` for architecture, flows, sequence and state diagrams, and anything grouped in containers.',
     '- `nomnoml` for UML class diagrams and small graphs.',
-    'Use `' + engine + '` when either fits. Never write Mermaid: it is not drawn' + refused + '.',
+    'Use `' + engine + '` when either fits. Draw every new diagram this way, never in Mermaid: Mermaid is not drawn here' + refused + '.',
+    'When the user asks you to read, quote or edit an existing Mermaid file, do it: the interface shows a notice in place of each Mermaid diagram.',
     '',
     'Make each diagram easy to read: set a direction, group related nodes in containers, label each edge with what it carries, and keep to about 20 nodes. Split a bigger picture into several diagrams.',
     '- D2: `direction: right`, `a -> b: label`, a container as `name: { ... }`, a sequence diagram as `shape: sequence-diagram`.',

@@ -82,6 +82,8 @@ Keys go to Claude Code's secure storage, never to `settings.json`.
 | OpenRouter | The judge, with `Judge · backend` set to `openrouter`; the `openrouter` route |
 | MiniMax, Moonshot, Z.ai, DeepSeek | That provider's route, for Subagent routing and Ask model |
 
+To check that the keys work, run `/modpack probe`. It asks first, because each call may cost money. Then it calls each backend that a switched-on feature uses, all at once: the judge, and each provider that Subagent routing routes to, or every provider while Ask model is on. Each call sends only a fixed check text, through the outbound gate: one judge question, or a request for a one-word reply. You get one row per backend: ok, with the time the call took and the model that answered, or why it failed. A backend in use with no key set gets a row and no call. The probe never calls a usage or quota endpoint. Under `claude -p` no one can confirm, so it calls nothing. `/modpack` alone never calls anything.
+
 ## The pack's own rule
 
 The pack never polls any vendor's usage or quota endpoint, never reuses another tool's OAuth token, and never spoofs a client identity. A request to a provider carries that provider's key, set by you, and the user-agent `cc-modpack/0.1.0`. Claude Code's own credentials never leave with it.
@@ -99,7 +101,7 @@ A judge failure never blocks. With no key, an HTTP error, a malformed answer or 
 - Each reviews a call after it ran and never blocks it. A FAIL or UNCERTAIN scorecard reaches Claude as the call's context. Every outcome shows you a notice row.
 - Edit scorecard holds an edit's result at most 8 seconds for its scorecard. A later one reaches Claude with its next request. With the `turn-end` cadence, each file gets one review when the turn ends.
 - Plan scorecard reads the plan from ExitPlanMode's result, or from the `.md` file in `~/.claude/plans` that the result names.
-- With both on, a plan file is judged twice: as a write, then as a plan.
+- Edit scorecard skips files in Claude Code's own folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`): memory, plans and other bookkeeping, which are not your work. A plan goes to Plan scorecard instead, so it is judged once. If the pack cannot place that folder, it reviews those files too, and `/modpack` says so.
 - A judge failure never blocks: the call keeps its result, and the notice says why.
 
 ## Priority review
@@ -151,10 +153,11 @@ Judged rules:
 
 ## Turn watchdog
 
-- After every `Watchdog · interval` completed turns of the main conversation, a read-only agent (Read, Grep, Glob) reviews the turns since its last review, on `Watchdog · model`.
+- After every `Watchdog · interval` turns of the main conversation that end with an answer, a read-only agent (Read, Grep, Glob) reviews the turns since its last review, on `Watchdog · model`.
 - It reads your guidance from `WATCHDOG.md` and `.claude/WATCHDOG.md` in each folder from the project root down to the working folder.
 - A guard drops empty and "looks good" notes, repeats, and notes below `Watchdog · min severity`. It keeps at most `Watchdog · max notes` below blocker. A nit is a toast. A concern is a note Claude reads with its next request. A blocker is a prompt that starts a turn.
-- For `Watchdog · immune turns` completed turns after the turn a blocker started, a new blocker waits for Claude's next request instead.
+- A cooldown follows each blocker. Until the turn it started ends, and through the next `Watchdog · immune turns` turns that end with an answer (3 by default), a blocker goes as a note Claude reads with its next request. The turn a blocker starts does not count toward `Watchdog · interval`. With 0, the review after the next answered turn may start a turn again.
+- After you interrupt a turn, a blocker goes as a note until a turn ends with an answer.
 - Three failed reviews in a row stop the watchdog until the pack reloads.
 
 ## Plugin model calls and CLAUDE_CODE_ATTRIBUTION_HEADER
@@ -199,7 +202,7 @@ Secret masking hides keys and tokens from Claude. Each one becomes the name of a
 ### Where the real value can still show
 
 - **On screen, for a file write outside the project folder.** Edit, Write and NotebookEdit get the real value written into the file's content, never into its path. In auto mode, such a write inside the project folder runs without asking, whether Claude calls the tool or a script does. One outside the project folder asks, and the diff in its prompt shows the value.
-- **On screen, for a name past the pool.** The pack can set four names per kind of secret, one per pack key, and 32 without a label. A command that uses a name past those carries the value in an `export` line, so in auto mode it asks and its prompt shows the value; `/modpack` says so.
+- **On screen, for a name past the pool.** The pack can set four names per kind of secret, one per pack key, and 32 without a label. A command that uses a name past those carries the value in an `export` line, so in auto mode it asks and its prompt shows the value, and `claude -p` in auto mode refuses it; `/modpack` says so.
 - **In `claude -p` output.** When a Write that restores a secret is refused at its approval step, the stream-json output carries the real value: `result.permission_denials` holds the refused call's input. The transcript does not.
 - **In the transcript, for a command a Code Mode script builds from an unmasked value.** It runs with the value in it, and the transcript keeps the script's calls as Claude Code recorded them, value included (see With Code Mode on, below).
 
@@ -231,9 +234,9 @@ Results are masked as each tool returns them, so a Code Mode script gets the nam
 
 ## Diagrams
 
-Diagrams asks Claude to draw with D2 or nomnoml, never Mermaid, and draws each closed `d2` or `nomnoml` fence in place. The terminal shows a picture where it can show pictures (kitty, Ghostty, iTerm2), else D2's text drawing, else the source. A diagram whose text drawing is wider than the pane shows its source under one dim line: "Too wide to draw here." The desktop app, VS Code and the mobile apps draw an SVG. D2 needs the `d2` command on your PATH; nomnoml needs nothing.
+Diagrams asks Claude to draw each new diagram with D2 or nomnoml, never Mermaid, and draws each closed `d2` or `nomnoml` fence in place. The terminal shows a picture where it can show pictures (kitty, Ghostty, iTerm2), else D2's text drawing, else the source. A diagram whose text drawing is wider than the pane shows its source under one dim line: "Too wide to draw here." The desktop app, VS Code and the mobile apps draw an SVG. D2 needs the `d2` command on your PATH; nomnoml needs nothing.
 
-A Mermaid fence shows as a one-line notice, and Claude is asked once to redraw it. With the Mermaid policy set to block, a Write or Edit that adds a Mermaid fence or a `.mmd` file is refused, except under the exempt paths.
+A Mermaid fence shows as a one-line notice, and Claude is asked once to redraw it. Claude still reads, quotes and edits an existing Mermaid file when you ask, and you see the notice in place of each Mermaid diagram; a reply that quotes one gets the redraw request too. With the Mermaid policy set to block, the default, a Write or Edit that adds a Mermaid fence or writes a `.mmd` or `.mermaid` file is refused, except under the exempt paths. So an edit of a `.mmd` file needs an exempt path or the steer policy.
 
 ## Diagram check
 
@@ -286,10 +289,9 @@ Each check below needs something this build did not have. [docs/spikes.md](docs/
 - **Real keys.** Every judge and provider path ran against local stand-ins. A live run needs a TypeSafe key, an OpenRouter key, and a key for each of MiniMax, Moonshot, Z.ai and DeepSeek.
 - **Desktop and VS Code.** Diagrams drawn as SVG in replies, the Mermaid notice and the `SendUserFile` guard passed only the plugin test kit. They need a desktop session and a VS Code session.
 - **Pictures in a real terminal.** No one has looked at a diagram drawn as a picture in kitty, Ghostty or iTerm2. That needs a person at such a terminal.
-- **Secret masking's agent line with Code Mode on.** It needs an interactive session with Code Mode on.
 
 ## License and credits
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-Parts are ported from oh-my-pi and omp2 (MIT), dstack-reflector (Apache-2.0) and omp-plugin-dynamic-system-prompt (MIT). Loop guard, Turn watchdog and Secret masking follow behaviour from dalgona's spec documents, reimplemented; no dalgona code is copied. The vendored libraries are Valibot, re2js, nomnoml, graphre, resvg-wasm and the Noto Sans font, each with its license in `hooks/vendor/`. D2 is not shipped: the pack runs the `d2` you install. NOTICE names each source, the files that came from it and its license.
+Parts are ported from oh-my-pi and omp2 (MIT), dstack-reflector (Apache-2.0) and omp-plugin-dynamic-system-prompt (MIT). Loop guard, Secret masking, Turn watchdog and the outbound gate's key formats follow dalgona's spec documents, reimplemented; no dalgona code is copied. The vendored libraries are Valibot, re2js, nomnoml, graphre, resvg-wasm and the Noto Sans font, each with its license in `hooks/vendor/`. NOTICE also lists the Rust crates compiled into resvg-wasm, with their licenses. D2 is not shipped: the pack runs the `d2` you install. NOTICE names each source, the files that came from it and its license.

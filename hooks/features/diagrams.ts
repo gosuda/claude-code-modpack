@@ -53,6 +53,17 @@ type TerminalDrawing = { readonly kind: 'picture'; readonly png: string; readonl
 /** What a desktop, VS Code or phone draws for a fence: the SVG, or the source with why. */
 type VectorDrawing = { readonly kind: 'svg'; readonly svg: string; readonly width: number | null } | Source
 
+/**
+ * Where the one redraw request stands: none; asked, waiting to enter behind
+ * any prompt queued before it; or entered, so the main loop's next turn to
+ * end is the one that answers it. Only that turn clears it, so a reply to a
+ * prompt queued before the request never passes for the redraw's answer.
+ * Seen live in Claude Code 2.1.337: a redraw asked while a prompt waited
+ * entered only after that prompt's turn. A request the engine neither
+ * enters nor drops stays asked, and no later reply asks again in this load.
+ */
+type Redraw = 'none' | 'asked' | 'entered'
+
 /** `why` is null where the source is all there is to say. */
 type Source = { readonly kind: 'source'; readonly why: string | null }
 
@@ -74,7 +85,7 @@ type Guarded = Extract<ToolCallInput, { readonly tool: (typeof GUARDED)[number] 
  *   cut short: a nomnoml layout (20-70 ms for 20 nodes, about 1.5 s at the
  *   200-part cap of core/diagram.ts) can hold an answer past the deadline.
  * - Guard: every surface draws a Mermaid fence as a one-line notice, and a
- *   finished reply that holds one asks once for a redraw. Under the block
+ *   finished reply that holds one asks once for a redraw (Redraw). Under the block
  *   policy, a Write or Edit that adds one, or a SendUserFile that shows one,
  *   is refused outside the exempt paths.
  *
@@ -94,8 +105,7 @@ export function installDiagrams(
   const texts = new Drawings<TextDrawing>(DRAWINGS_KEPT, failed)
   const pictures = new Drawings<TerminalDrawing>(PICTURES_KEPT, failed)
   const vectors = new Drawings<VectorDrawing>(DRAWINGS_KEPT, failed)
-  // Set when a redraw was asked for, so the reply to it never asks again.
-  let isRedrawAsked = false
+  let redraw: Redraw = 'none'
 
   on('prompt.compose', { model: /^/ }, async ($, e, next) => {
     const composed = await next(e)
@@ -179,16 +189,28 @@ export function installDiagrams(
     return next({ ...e, props: { ...e.props, text: withoutMermaid(e.props.text, NOTICE_LINE) } })
   })
 
-  // A finished main-loop reply that holds Mermaid asks once for a redraw; the reply to that never asks.
-  on('turn.complete', { reason: 'answer' }, ($, e, next) => {
-    if (e.agentId === undefined) {
-      if (isRedrawAsked) isRedrawAsked = false
-      else if (countMermaid(e.answer) > 0) {
-        isRedrawAsked = true
-        // A request that never entered leaves no reply to skip.
-        askRedraw($, fellBack, () => {
-          isRedrawAsked = false
-        })
+  // A main-loop reply that holds Mermaid asks once for a redraw. Every ending is heard, so the redraw's own turn clears it however it ends.
+  on('turn.complete', { reason: ['answer', 'aborted', 'refusal', 'error'] }, ($, e, next) => {
+    if (e.agentId !== undefined) return next(e)
+    switch (redraw) {
+      case 'entered':
+        // The redraw's own turn: its reply never asks again.
+        redraw = 'none'
+        break
+      case 'asked':
+        // A prompt queued before the request: this reply is not the redraw's.
+        break
+      case 'none':
+        if (e.reason === 'answer' && countMermaid(e.answer) > 0) {
+          redraw = 'asked'
+          askRedraw($, fellBack, (hasEntered) => {
+            redraw = hasEntered ? 'entered' : 'none'
+          })
+        }
+        break
+      default: {
+        const unknown: never = redraw
+        return unknown
       }
     }
     return next(e)
@@ -295,16 +317,20 @@ function sourceFor(engine: DrawnEngine, result: RenderResult, fellBack: (note: s
   }
 }
 
-function askRedraw($: EngineInterface, fellBack: (note: string) => void, missed: () => void): void {
-  // Not awaited: the prompt waits for the turn this hook ends.
+/**
+ * Submits the redraw request, unawaited: it waits behind the turn this hook
+ * ends and any prompt queued before it. `settled` hears true once it enters,
+ * as $.prompt.submit resolves, and false when it is dropped or fails, which
+ * leaves a receipt.
+ */
+function askRedraw($: EngineInterface, fellBack: (note: string) => void, settled: (hasEntered: boolean) => void): void {
   $.prompt.submit({ text: REDRAW, wait: false }).then(
     (entered) => {
-      if (entered.drop === undefined) return
-      missed()
-      fellBack('the Mermaid redraw request was dropped: ' + oneLine(entered.drop))
+      settled(entered.drop === undefined)
+      if (entered.drop !== undefined) fellBack('the Mermaid redraw request was dropped: ' + oneLine(entered.drop))
     },
     (error: unknown) => {
-      missed()
+      settled(false)
       fellBack('the Mermaid redraw request failed: ' + oneLine(error))
     },
   )

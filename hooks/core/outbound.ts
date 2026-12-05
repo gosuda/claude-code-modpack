@@ -1,3 +1,7 @@
+// The key and token formats follow each provider's public format and the
+// built-in table of dalgona's docs/dal/spec/secrets.md, reimplemented here;
+// no dalgona code is copied.
+
 import { RE2JS } from '../vendor/re2js/index.js'
 import { SECRET_KEYS } from './features'
 

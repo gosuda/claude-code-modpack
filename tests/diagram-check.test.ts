@@ -80,14 +80,18 @@ for (const [why, options] of [
   ['Diagram check is off', { diagrams: true, diagram_check_written_files: true }],
   ['Diagrams is off, so Diagram check counts as off', { diagram_check: true, diagram_check_written_files: true }],
 ] as const) {
-  test('off when ' + why + ': no tool is registered and no file is checked', { options }, async ($, on) => {
+  test('off when ' + why + ': nothing is registered, so no tool is served and no file is checked', { options }, async ($, on) => {
     const registered = floor(on)
     const read = d2(on)
     const ranTools = tools(on)
+    files(on, '/w/flow.d2', CLEAN)
     await start($)
     expect(registered).toEqual([])
     expect((await write($, '/w/broken.d2', BROKEN)).deny).toBe(undefined)
-    expect(ranTools).toEqual(['Write'])
+    expect((await $.tool.call({ tool: 'Edit', file_path: '/w/flow.d2', old_string: 'b -> c\n', new_string: 'c: {\n' })).deny).toBe(undefined)
+    // A call of the tool reaches the engine beneath, as a call of any tool no hook serves.
+    expect(await checkDiagram($, 'd2', BROKEN)).toEqual({ result: 'ran' })
+    expect(ranTools).toEqual(['Write', 'Edit', TOOL])
     expect(read).toEqual([])
   })
 }

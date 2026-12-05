@@ -67,5 +67,5 @@ export const register: Register = (on, options) => {
     secret_masking: { tools: [], install: (settings, fellBack, ctx) => { installSecretMasking(on, settings, fellBack, ctx) } },
   }
   install(parsed.config, modules, receipts, ctx)
-  gui(on, options, parsed, modules, receipts)
+  gui(on, options, parsed, modules, receipts, ctx)
 }

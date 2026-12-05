@@ -187,6 +187,8 @@ golden = {
 
 sys.stdout.write(
     "// Written by dump.py from dstack-reflector's Python surface; README.md names the command.\n"
+    "// dstack-reflector is Copyright 2025 cognitive-glitch, under the Apache License 2.0 (Apache-2.0);\n"
+    "// this repository's NOTICE file credits it.\n"
     "// The test kit loads only code files, so the JSON it printed sits in this module.\n"
     "export const GOLDEN: unknown = " + json.dumps(golden, indent=1) + "\n"
 )

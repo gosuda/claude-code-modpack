@@ -3,11 +3,12 @@ import { review, type ReviewResult } from '../core/judge'
 import { notice } from '../core/judge.lib'
 import type { Enabled, FeatureContext } from '../core/install'
 import { oneLine } from '../core/receipts'
-import { card, changeOf, EDIT_TOOLS, holdMs, isAdvice, skipLine, TurnChanges, type Label } from './edit-scorecard.lib'
+import { card, changeOf, configFolder, EDIT_TOOLS, holdMs, isAdvice, isClaudeFile, skipLine, TurnChanges, type Label } from './edit-scorecard.lib'
 
 /**
  * Reviews each change Edit, Write and NotebookEdit make, through the judge's
- * write route, after the call ran. A FAIL or UNCERTAIN card reaches the model
+ * write route, after the call ran. A file in Claude Code's own folder
+ * (CLAUDE_CONFIG_DIR, else ~/.claude) is not reviewed (isClaudeFile). A FAIL or UNCERTAIN card reaches the model
  * as the call's context; every outcome shows the person a notice row.
  *
  * The hook matches the tools by name, so under Code Mode it hears a script's
@@ -28,7 +29,7 @@ export function installEditScorecard(on: On, settings: Enabled<'edit_scorecard'>
     const result = await next(e)
     if (result.deny !== undefined || result.isError === true) return result
     const change = changeOf(e, result.result)
-    if (change === null) return result
+    if (change === null || isClaudeFile(change.file, await claudeFolder($, fellBack))) return result
     if (turns !== null) {
       turns.add(e.agentId, change)
       return result
@@ -57,6 +58,14 @@ export function installEditScorecard(on: On, settings: Enabled<'edit_scorecard'>
     fellBack("a turn's edits went unreviewed: " + oneLine(next.error.message ?? next.error.kind))
     return next(e)
   })
+}
+
+/** Claude Code's own folder, read from the environment at each edit. While it is unknown, its files are reviewed, and a receipt says so. */
+async function claudeFolder($: EngineInterface, fellBack: (note: string) => void): Promise<string | null> {
+  const [configDir, home] = await Promise.all([$.env.get('CLAUDE_CONFIG_DIR'), $.env.get('HOME')])
+  const folder = configFolder(configDir, home)
+  if (folder === null) fellBack("Claude Code's folder is unknown (CLAUDE_CONFIG_DIR is not an absolute path, or HOME is not set), so its files are reviewed too")
+  return folder
 }
 
 /** How long a hook holds its call for a review: `ms` at most, and never past the dispatch's end, which `signal` marks. */
