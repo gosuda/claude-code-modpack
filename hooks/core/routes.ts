@@ -231,6 +231,14 @@ function marker(raw: unknown, keepsCache: boolean): { readonly cache_control?: C
   return parsed.success ? { cache_control: parsed.output } : {}
 }
 
+/** A value with each string in it through the gate, at any depth. Keys, numbers, booleans and null stay as they are. */
+function redactValue(value: unknown, redact: (text: string) => string): unknown {
+  if (typeof value === 'string') return redact(value)
+  if (Array.isArray(value)) return value.map((item: unknown) => redactValue(item, redact))
+  if (typeof value === 'object' && value !== null) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactValue(item, redact)]))
+  return value
+}
+
 function resultPart(raw: unknown, how: Sanitize) {
   const parsed = v.safeParse(ResultPart, raw)
   return parsed.success ? textual(parsed.output, how) : null
@@ -263,8 +271,11 @@ function block(raw: unknown, how: Sanitize) {
     case 'image':
     case 'document':
       return textual(b, how)
-    case 'tool_use':
-      return { type: b.type, id: b.id, name: b.name, input: b.input, ...marker(b.cache_control, how.keepsCache) }
+    case 'tool_use': {
+      // A call's input leaves too, so each string in it passes the gate. A thinking block stays as it is: its signature covers its text.
+      const input = Object.fromEntries(Object.entries(b.input).map(([key, item]) => [key, redactValue(item, how.redact)]))
+      return { type: b.type, id: b.id, name: b.name, input, ...marker(b.cache_control, how.keepsCache) }
+    }
     case 'tool_result': {
       const content = typeof b.content === 'string' ? how.redact(b.content) : (b.content ?? []).flatMap((part) => resultPart(part, how) ?? [])
       return {
