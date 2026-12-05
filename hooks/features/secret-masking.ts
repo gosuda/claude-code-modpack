@@ -1,10 +1,12 @@
-import type { EngineInterface, On, PromptComposeSection } from 'claude-code'
+import type { EngineInterface, On, PromptComposeSection, ToolCallResult } from 'claude-code'
 import { PLUGIN } from '../core/features'
 import type { Enabled, FeatureContext } from '../core/install'
 import { oneLine } from '../core/receipts'
 import {
   FILE_TOOLS,
   Masker,
+  RESULT_TOOLS,
+  SETTABLE_NAMES,
   cutRecords,
   detectors,
   holdsPlaceholder,
@@ -12,6 +14,7 @@ import {
   keyRecord,
   keptNames,
   maskBlocks,
+  maskRecord,
   masksDoor,
   namesFromKept,
   namesIn,
@@ -32,6 +35,8 @@ const STORE_KEY = 'secret-masking-key'
 // validate lists every $.state key a module spells, so the reference is literals.
 const NAMES = { plugin: 'cc-modpack', key: 'secret-names' } as const
 const NOT_CHECKED = 'Secret masking could not check the secret names in this call, so it did not run.'
+// A refusal in place of a call whose result may have come back unmasked: whether it ran is not known, so it covers both.
+const UNCHECKED = 'Secret masking could not check this call or what it returned, so it refused it.'
 // A marked call whose result row never comes (one cut short, say) is never taken back, so the marks are capped.
 const MAX_CUT = 256
 const SECTION: PromptComposeSection = {
@@ -69,9 +74,11 @@ let current: Load | null = null
  * Masks secrets in every row the conversation keeps, as names of environment
  * variables the pack sets to the values. Bash commands run as written and
  * the shell expands the names; Edit, Write and NotebookEdit get the values
- * written into their content, innermost. It installs last of all the features
+ * written into their content, innermost. The results of Bash, Read, Grep,
+ * Glob and LSP are masked as the tool returns them, since a Code Mode script
+ * gets them before any row is stored. It installs last of all the features
  * (docs/spikes.md S10), so no other feature's tool.call hook sees a value put
- * back. `ctx.ownKeys` gives the pack's own keys by value.
+ * back or a result unmasked. `ctx.ownKeys` gives the pack's own keys by value.
  */
 export function installSecretMasking(on: On, settings: Enabled<'secret_masking'>, fellBack: (note: string) => void, ctx: FeatureContext): void {
   const load: Load = {
@@ -121,12 +128,13 @@ export function installSecretMasking(on: On, settings: Enabled<'secret_masking'>
     return loaded
   }).catch(($, e, next) => next(e))
 
-  // Bash runs as written. This only checks that each name it reads holds a
-  // value here and is set in the environment Bash inherits.
+  // Bash runs as written. Its hook checks that each name a command reads
+  // holds a value here and is set in the environment Bash inherits, then
+  // masks what the command printed.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const { names, tokens } = references(e.command)
-    // A command that reads no name runs as it came, with no key read.
-    if (names.length === 0 && tokens.length === 0) return next(e)
+    // A command that reads no name runs as it came.
+    if (names.length === 0 && tokens.length === 0) return maskResult($, load, await next(e))
     const masker = await readyMasker($, load)
     const held: (readonly [name: string, value: string])[] = []
     const missing: string[] = []
@@ -144,12 +152,13 @@ export function installSecretMasking(on: On, settings: Enabled<'secret_masking'>
       unset.push([name, value])
       fellBack('$' + name + ' could not be set (' + why + '), so commands that use it carry its value: in auto mode they ask, and the prompt shows it')
     }
-    return next(unset.length === 0 ? e : { ...e, command: withExports(e.command, unset) })
-  }).catch(($, e, next) => {
-    if (next.called) return next(e)
-    const { names, tokens } = references(e.command)
-    return names.length > 0 || tokens.length > 0 ? { deny: NOT_CHECKED } : next(e)
-  })
+    return maskResult($, load, await next(unset.length === 0 ? e : { ...e, command: withExports(e.command, unset) }))
+  }).catch(($, e, next) => refused(load, e.tool, next.error.message ?? next.error.kind))
+
+  // A script gets the results of Read, Grep, Glob and LSP before any row is stored, so they are masked here too.
+  on('tool.call', { tool: RESULT_TOOLS }, async ($, e, next) => maskResult($, load, await next(e))).catch(($, e, next) =>
+    refused(load, e.tool, next.error.message ?? next.error.kind),
+  )
 
   // A file needs the real value, so its content gets the values back: a rewrite.
   on('tool.call', { tool: FILE_TOOLS }, async ($, e, next) => {
@@ -189,6 +198,67 @@ export function installSecretMasking(on: On, settings: Enabled<'secret_masking'>
     return load.masker.mask(text)
   })
   current = load
+}
+
+/**
+ * A call's result as a script and the transcript get it: each secret in its
+ * text masked, and each new name set and kept before the result returns, so
+ * the script can use the name at once. An unchanged result comes back as it
+ * was, so the engine keeps what it made for it. An error the tool reported
+ * comes back as a refusal that holds its masked text: the engine checks a
+ * hook's answer against the tool's output shape, which an error's text does
+ * not have (docs/spikes.md S8).
+ */
+async function maskResult($: EngineInterface, load: Load, result: ToolCallResult): Promise<ToolCallResult> {
+  if (result.deny !== undefined) return result
+  const masker = await readyMasker($, load)
+  const mask = (text: string): string => masker.mask(text)
+  if (result.isError === true) {
+    const text = result.text ?? (typeof result.result === 'string' ? result.result : '')
+    const masked = mask(text)
+    if (masked === text) return result
+    await save($, load, masker)
+    return { deny: masked }
+  }
+  const record = maskRecord(result.result, mask)
+  if (record === result.result) return result
+  await save($, load, masker)
+  return result.context === undefined ? { result: record } : { result: record, context: result.context }
+}
+
+/**
+ * The answer of a masking hook that failed, with a receipt: a refusal, so no
+ * result leaves unmasked. It never reads next.called, which the test kit of
+ * Claude Code 2.1.337 reports false even after next settled.
+ */
+function refused(load: Load, tool: string, why: string): { readonly deny: string } {
+  load.fellBack('a ' + tool + ' call could not be checked for secrets, so it was refused: ' + oneLine(why))
+  return { deny: UNCHECKED }
+}
+
+/**
+ * Takes the values an earlier load set out of the process environment, which
+ * a reload keeps: a load with Secret masking off calls this at session start.
+ * It checks every name the pack can set, since this load never knew which were
+ * set. A name it cannot unset is named in a toast, because /modpack shows an
+ * off feature as off. It never rejects.
+ */
+export async function stopSecretMasking($: EngineInterface): Promise<void> {
+  const kept = await Promise.all(
+    SETTABLE_NAMES.map(async (name): Promise<string | undefined> => {
+      try {
+        if ((await getName($, name)) === undefined) return undefined
+        const why = await setName($, name, undefined)
+        return why === undefined ? undefined : '$' + name + ' (' + why + ')'
+      } catch (error) {
+        return '$' + name + ' (' + oneLine(error) + ')'
+      }
+    }),
+  )
+  const left = kept.filter((item) => item !== undefined)
+  if (left.length === 0) return
+  const named = left.slice(0, 3).join(', ') + (left.length > 3 ? ' and ' + (left.length - 3) + ' more' : '')
+  $.ui.toast(PLUGIN + ': Secret masking is off, but it could not unset ' + named + ', so the value stays in the environment until Claude Code exits.')
 }
 
 /** Opens the masker at session start, so the outbound gate's masker has its key before anything is sent. */

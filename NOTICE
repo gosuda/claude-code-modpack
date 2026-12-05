@@ -109,3 +109,39 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+The judge's contract, in hooks/core/judge.lib.ts, the cases of its golden
+fixtures, in tests/fixtures/judge/dump.py, and the review routes of Stop gate,
+Edit scorecard and Plan scorecard, in hooks/features/stop-gate.lib.ts,
+hooks/features/edit-scorecard.lib.ts and hooks/features/plan-scorecard.lib.ts,
+are ported from dstack-reflector (omp/codex-reflector.ts,
+omp/codex-reflector.test.ts and scripts/codex-reflector.py, commit ec7e529).
+Each of these files is changed from the source and says how.
+Copyright 2025 cognitive-glitch
+Apache License 2.0; full text in LICENSE
+
+The judge's wire, in hooks/core/judge.ts, follows @oh-my-pi/pi-ai 19.4.3
+(src/judgment/types.ts, src/judgment/systemone.ts, src/judgment/wire.ts),
+part of oh-my-pi.
+Copyright (c) 2025 Mario Zechner
+Copyright (c) 2025-2026 Can Bölük
+Copyright (c) 2026 Stencil Labs, Inc.
+MIT License:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

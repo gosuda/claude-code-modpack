@@ -361,6 +361,41 @@ export class Masker {
   }
 }
 
+/**
+ * The tools besides Bash, which has a hook of its own, whose results a Code
+ * Mode script receives before any row is stored and that carry local text: a
+ * script's file().text() raises Read, and its tools.Grep, tools.Glob and
+ * tools.LSP calls their own names (docs/spikes.md S8). Grep and Glob are named
+ * by pattern, since the tool types Claude Code lays may not list them.
+ */
+export const RESULT_TOOLS: RegExp = /^(?:Read|Grep|Glob|LSP)$/
+
+// Keys whose strings are base64 bytes, never text: Read's image and PDF, an image block's data, a notebook output's image.
+const BINARY_KEYS: ReadonlySet<string> = new Set(['base64', 'data', 'image_data'])
+
+/**
+ * A tool's result record with every text in it masked, or the record itself
+ * when nothing changed. Bytes pass as they are: strings under a base64 key,
+ * and a Bash record's stdout while its isImage is set.
+ */
+export function maskRecord(record: unknown, mask: (text: string) => string): unknown {
+  if (typeof record === 'string') return mask(record)
+  if (Array.isArray(record)) {
+    const items = record.map((item) => maskRecord(item, mask))
+    return items.some((item, index) => item !== record[index]) ? items : record
+  }
+  if (typeof record !== 'object' || record === null) return record
+  const holdsImage = 'isImage' in record && record.isImage === true
+  let isChanged = false
+  const entries = Object.entries(record).map(([key, value]): readonly [string, unknown] => {
+    if (BINARY_KEYS.has(key) || (holdsImage && key === 'stdout')) return [key, value]
+    const masked = maskRecord(value, mask)
+    if (masked !== value) isChanged = true
+    return [key, masked]
+  })
+  return isChanged ? Object.fromEntries(entries) : record
+}
+
 /** Whether a tool's structured record holds a secret anywhere in its text. */
 export function recordHoldsSecret(record: unknown, masker: Masker): boolean {
   if (typeof record === 'string') return masker.holdsSecret(record)

@@ -2,7 +2,9 @@ import * as v from '../vendor/valibot/index.mjs'
 import type { FeatureConfig, ModpackConfig, Settings } from './config'
 import { FEATURES, SECRET_KEYS, type FeatureId } from './features'
 import type { Outbound } from './outbound'
+import type { JudgeClient } from './judge'
 import type { Receipts } from './receipts'
+import type { Router } from './routes'
 
 /** A switched-on feature's settings, as its module receives them. */
 export type Enabled<K extends FeatureId> = { readonly enabled: true } & Settings[K]
@@ -25,6 +27,16 @@ export type FeatureContext = {
   readonly outbound: Outbound
   /** The pack's own keys, longest first (ownKeys). Secret masking masks them by value. */
   readonly ownKeys: readonly OwnKey[]
+  /** The provider routes (core/routes.ts), set only while Ask model or Subagent routing is on. */
+  readonly routes?: Router
+  /**
+   * The judge (core/judge.ts), set only while Stop gate, Edit scorecard, Plan
+   * scorecard or Judged rules is on. Inside a hook, call review($, ctx.judge, subject)
+   * or ask($, ctx.judge, state, questions) from core/judge.ts: validate refuses `$`
+   * passed to a method. Neither throws; show a skip as notice(reason). Subject,
+   * Questions and notice are in core/judge.lib.ts.
+   */
+  readonly judge?: JudgeClient
 }
 
 const OwnKeyValue = v.pipe(v.string(), v.trim(), v.nonEmpty())

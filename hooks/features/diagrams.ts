@@ -32,6 +32,8 @@ import {
 
 const NOTICE = 'Mermaid diagram not drawn (cc-modpack Diagrams draws D2 and nomnoml).'
 const NOTICE_LINE = '*' + NOTICE + '*'
+// Above the source of a fence whose text drawing is wider than the pane, in place of a picture.
+const TOO_WIDE = 'Too wide to draw here.'
 const REDRAW = 'Your last reply drew a diagram in Mermaid, which is not drawn here. Redraw it as a d2 or nomnoml fenced code block, and do not use Mermaid.'
 const ADDS_FENCE = 'Refused by Diagrams: this adds a Mermaid diagram (a mermaid code fence), which is not drawn here. Draw it in a d2 or nomnoml fence instead.'
 const MERMAID_FILE = 'Refused by Diagrams: this writes a Mermaid file (.mmd or .mermaid). Write the diagram as D2 (.d2) or nomnoml (.nomnoml) instead.'
@@ -133,7 +135,10 @@ export function installDiagrams(
     if (kept !== undefined) return tree(kept)
     // The answer first: D2's text drawing when it lands in time and fits, else the source.
     const interim = engine === 'd2' ? await settle($, texts, textKey, () => drawText($, source, style, fellBack)) : undefined
-    const answer = await tree(interim?.kind === 'text' && !fitsWidth(interim.text, viewport) ? undefined : interim)
+    const answer =
+      interim?.kind === 'text' && !fitsWidth(interim.text, viewport)
+        ? Box({ flexDirection: 'column', children: [Text({ dimColor: true, children: TOO_WIDE }), await next(e)] })
+        : await tree(interim)
     // Then the picture, which a redraw brings once it lands.
     const text = () => (engine === 'd2' ? texts.when(textKey, () => drawText($, source, style, fellBack), redraw) : Promise.resolve(null))
     pictures.take(pictureKey, () => drawForTerminal($, engine, source, style, viewport, text, fellBack), redraw)
@@ -245,8 +250,9 @@ async function drawForTerminal(
   // A host call first, so the layout and raster below run after the answer of the ask that started this.
   await $.clock.now().catch(() => 0)
   const [vector, drawn] = await Promise.all([render($, engine, source, 'svg', style), text()])
-  // A text drawing wider than the viewport would wrap into noise: the source stands in for it.
+  // A text drawing wider than the viewport would wrap into noise: the source stands in for it, under a line that says so.
   const textDrawing: TerminalDrawing | null = drawn?.kind === 'text' && fitsWidth(drawn.text, viewport) ? drawn : null
+  const sourceAlt = drawn?.kind === 'text' && textDrawing === null ? TOO_WIDE + '\n' + source : source
   if (vector.kind !== 'svg') {
     const missing = sourceFor(engine, vector, fellBack)
     return vector.kind === 'unavailable' && textDrawing !== null ? textDrawing : missing
@@ -255,7 +261,7 @@ async function drawForTerminal(
   const picture = await render($, engine, source, 'png', { ...style, width: columns * CELL_PX })
   if (picture.kind === 'png') {
     const box = pictureBox({ width: picture.width, height: picture.height }, columns, viewport)
-    return { kind: 'picture', png: picture.png, box, alt: textDrawing?.kind === 'text' ? textDrawing.text : source }
+    return { kind: 'picture', png: picture.png, box, alt: textDrawing?.kind === 'text' ? textDrawing.text : sourceAlt }
   }
   const missing = sourceFor(engine, picture, fellBack)
   return textDrawing ?? missing

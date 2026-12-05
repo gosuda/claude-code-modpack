@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the pack: manifest, manifest-vs-code drift, types, tests, refused constructs.
+# Checks the pack: vendored files, manifest, manifest-vs-code drift, types, tests, refused constructs.
 # Needs claude, bun and, when .claude-plugin/types/ is missing, tmux.
 set -euo pipefail
 
@@ -30,6 +30,18 @@ sandbox=(
 )
 
 "${sandbox[@]}" claude --version
+
+echo '== vendored files (hooks/vendor/SHA256SUMS)'
+sha256sum --check --strict --quiet hooks/vendor/SHA256SUMS
+# The list names every vendored file and nothing else, so no file goes unchecked.
+listed=$(sed 's/^[0-9a-f]\{64\}  //' hooks/vendor/SHA256SUMS | sort)
+present=$(find hooks/vendor -type f ! -name SHA256SUMS | sort)
+if [ "$listed" != "$present" ]; then
+  echo 'hooks/vendor/SHA256SUMS does not list exactly the files in hooks/vendor:' >&2
+  diff <(printf '%s\n' "$listed") <(printf '%s\n' "$present") >&2 || true
+  exit 1
+fi
+echo 'ok'
 
 echo '== claude plugin validate'
 "${sandbox[@]}" claude plugin validate "$root"

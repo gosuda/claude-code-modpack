@@ -20,6 +20,7 @@ import {
 
 const PLUGIN = 'cc-modpack'
 const NOTICE = 'Mermaid diagram not drawn (cc-modpack Diagrams draws D2 and nomnoml).'
+const TOO_WIDE = 'Too wide to draw here.'
 const ADDS_FENCE = 'Refused by Diagrams: this adds a Mermaid diagram (a mermaid code fence), which is not drawn here. Draw it in a d2 or nomnoml fence instead.'
 const MERMAID_FILE = 'Refused by Diagrams: this writes a Mermaid file (.mmd or .mermaid). Write the diagram as D2 (.d2) or nomnoml (.nomnoml) instead.'
 const F = '```'
@@ -401,15 +402,16 @@ test('terminal: no answer waits for the picture: past the deadline the source sh
   expect(asked).toEqual([D2])
 })
 
-test('terminal: a text drawing wider than the viewport gives way to the source, as the answer and as the alt', { options: ON }, async ($, on) => {
+test('terminal: a text drawing wider than the viewport gives way to the source under a dim line that says why, as the answer and as the alt', { options: ON }, async ($, on) => {
   world(on, { svg: SVG, txt: TXT })
   const redrawn = redraws(on)
   mock.clock(on)
   const asked = beneath(on)
   const ui = await codeBlock($, 'd2', D2, true, { columns: 20, rows: 40 })
   expect(asked).toEqual([D2])
+  expect(await ui.drawn()).toMatchObject({ type: 'Box', children: [{ type: 'Text', props: { dimColor: true }, children: [TOO_WIDE] }, {}] })
   await redrawn(1)
-  expect((await ui.find({ type: 'Image' }))?.props['alt']).toBe(D2)
+  expect((await ui.find({ type: 'Image' }))?.props['alt']).toBe(TOO_WIDE + '\n' + D2)
 })
 
 test("terminal: an SVG past the cap leaves D2's text drawing, with a receipt", { options: ON }, async ($, on) => {

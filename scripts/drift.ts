@@ -4,7 +4,7 @@
 // It runs under bun, because `claude plugin test` has no $.config.list.
 import * as v from '../hooks/vendor/valibot/index.mjs'
 import { RE2JS } from '../hooks/vendor/re2js/index.js'
-import { FEATURES, GROUPS, PLUGIN } from '../hooks/core/features'
+import { FEATURES, GROUPS, PLUGIN, VERSION } from '../hooks/core/features'
 import { parse, refusal } from '../hooks/core/config'
 
 const title = v.pipe(v.string(), v.minLength(1))
@@ -21,7 +21,7 @@ const Field = v.variant('type', [
     sensitive: v.optional(v.literal(true)),
   }),
 ])
-const Manifest = v.object({ name: v.string(), userConfig: v.record(v.string(), Field) })
+const Manifest = v.object({ name: v.string(), version: v.string(), userConfig: v.record(v.string(), Field) })
 
 const read = v.safeParse(Manifest, await Bun.file(new URL('../.claude-plugin/plugin.json', import.meta.url)).json())
 if (!read.success) {
@@ -32,6 +32,7 @@ if (!read.success) {
 const fields = read.output.userConfig
 const problems: string[] = []
 if (read.output.name !== PLUGIN) problems.push(`plugin.json name is "${read.output.name}", but the hooks use "${PLUGIN}"`)
+if (read.output.version !== VERSION) problems.push(`plugin.json version is "${read.output.version}", but the hooks send "${VERSION}"`)
 
 // Key fields come first, so /plugin configure shows them first (docs/spikes.md S4d).
 const secrets = [...new Set(Object.values(GROUPS).flatMap((group): readonly string[] => group.secrets))]

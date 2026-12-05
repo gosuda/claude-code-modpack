@@ -118,8 +118,10 @@ test('receipts keep eight distinct one-line notes and count the rest', () => {
 })
 
 // What a session start reaches beneath the pack, with each toast and invalidation it raises recorded.
+// The environment is empty, so Secret masking, off, finds no value of its own to unset.
 function sessionFloor(on: On): { readonly toasts: string[]; readonly invalidated: string[] } {
   const raised = { toasts: [] as string[], invalidated: [] as string[] }
+  mock.env(on, {})
   on('session.start', ($$, e) => ({ cwd: e.cwd }))
   on('command.register', ($$, e) => ({ value: { command: e.name } }))
   on('ui.toast', ($$, e) => {
@@ -162,8 +164,8 @@ test('the tool list hides the tools of a feature that is off or failed, read eac
   expect(await listed()).toEqual(['mcp__cc-modpack__fake_loop', 'Bash'])
 })
 
-// Diagram check declares check_diagram, so the pack always declares a tool and session start always asks for the list again.
-test('session start refreshes the /config rows, then the tool list, since a feature declares a tool', async ($, on) => {
+// A start that fails hides its feature's tools, so session start asks for the tool list again once the starts are done.
+test('session start refreshes the /config rows, then the tool list', async ($, on) => {
   const raised = sessionFloor(on)
   await startSession($)
   expect(raised.invalidated).toEqual(['config.describe', 'tool.list'])
@@ -278,6 +280,7 @@ test(
   {
     options: {
       stop_gate: true,
+      priority_review: true,
       loop_guard: true,
       loop_guard_limit: 0,
       judge_base_url: 'https://judge.example.com',
@@ -292,7 +295,8 @@ test(
     const text = result.text ?? ''
     expect(result.isTextDisplayOnly).toBe(true)
     for (const line of [
-      /Stop gate +on, not built yet\n/,
+      /Stop gate +on\n/,
+      /Priority review +on, not built yet\n/,
       /Loop guard +on\n/,
       /Edit scorecard +off\n/,
       /typesafe_key +set\n/,

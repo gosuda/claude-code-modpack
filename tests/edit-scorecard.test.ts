@@ -1,0 +1,392 @@
+import type { HttpResponse, On, ToolCallResult } from 'claude-code'
+import { expect, mock, test, type Engine, type MockClock } from 'claude-code/testing'
+import { parse } from '../hooks/core/config'
+import { Outbound } from '../hooks/core/outbound'
+import { renderScorecard, type Answers, type Verdict } from '../hooks/core/judge.lib'
+import { installEditScorecard } from '../hooks/features/edit-scorecard'
+import { card, changeOf, holdMs, HOLD_MS, MARKS, skipLine, TurnChanges, type Label } from '../hooks/features/edit-scorecard.lib'
+import * as v from '../hooks/vendor/valibot/index.mjs'
+
+const KEY = 'ts-test-key-0123456789abcdef'
+const ON = { edit_scorecard: true, typesafe_key: KEY } as const
+const TURN_END = { ...ON, edit_scorecard_cadence: 'turn-end' } as const
+const JUDGE_URL = 'https://api.typesafe.ai/v1/systemone'
+const MODEL = 'jev-1.14.0'
+const OK = { result: 'ok' }
+
+// What the fake judge answers, chosen by a word in the reviewed text.
+const CLEAN = { type: 'score', probabilities: { '0': 0.05, '1': 0.05, '2': 0.9 } } as const
+const DEFECT = { type: 'score', probabilities: { '0': 0.95, '1': 0.03, '2': 0.02 } } as const
+const DOUBT = { type: 'score', probabilities: { '0': 0.4, '1': 0.4, '2': 0.2 } } as const
+
+const Body = v.object({
+  model: v.string(),
+  state: v.record(v.string(), v.string()),
+  questions: v.record(v.string(), v.looseObject({ type: v.picklist(['noul', 'score']) })),
+})
+type Body = v.InferOutput<typeof Body>
+
+type Judged = { readonly url: string; readonly body: Body; readonly answers: Answers }
+type Judge = { readonly judged: Judged[] }
+
+const respond = (status: number, text: string): HttpResponse => ({ status, ok: status >= 200 && status < 300, headers: {}, text })
+
+/** The answers a judge gives the body: a defect on correctness for DEFECT, a doubt for DOUBT, else clean. */
+function answersFor(body: Body): Answers {
+  const subject = body.state['subject'] ?? ''
+  const score = subject.includes('DEFECT') ? DEFECT : subject.includes('DOUBT') ? DOUBT : CLEAN
+  const answers: Record<string, Answers[string]> = {}
+  for (const [id, { type }] of Object.entries(body.questions)) {
+    answers[id] = type === 'noul' ? { type: 'noul', noul: id === 'has_placeholder' ? 0 : 0.9 } : id === 'correctness' ? score : CLEAN
+  }
+  return answers
+}
+
+/**
+ * The judge beneath the pack, at http.fetch: it records each request and
+ * answers after `delayMs` of the mocked clock, or with `status` when set.
+ */
+function judge(on: On, options: { readonly clock?: MockClock; readonly delayMs?: (body: Body) => number; readonly status?: number } = {}): Judge {
+  const judged: Judged[] = []
+  on('http.fetch', async ($$, e) => {
+    const raw = e.init?.body
+    const body = v.parse(Body, JSON.parse(typeof raw === 'string' ? raw : '{}'))
+    const answers = answersFor(body)
+    judged.push({ url: e.url, body, answers })
+    const delay = options.delayMs?.(body) ?? 0
+    if (delay > 0 && options.clock !== undefined) await options.clock.sleep(delay)
+    if (options.status !== undefined) return { value: respond(options.status, 'down') }
+    return { value: respond(200, JSON.stringify({ answers, model: MODEL, usage: { input_tokens: 1 } })) }
+  })
+  return { judged }
+}
+
+/** The tools beneath the pack: each call that reaches them is recorded and answered with `answer`. */
+function tools(on: On, answer: (tool: string) => ToolCallResult = () => OK): string[] {
+  const ran: string[] = []
+  on('tool.call', ($$, e) => {
+    ran.push(e.tool)
+    return answer(e.tool)
+  })
+  return ran
+}
+
+/** The floor every test stands on: a clock, the env, settings and the session's rows. */
+function floor(on: On): { readonly clock: MockClock; readonly rows: () => readonly { readonly type: string; readonly text: string; readonly agentId: string | undefined }[] } {
+  const clock = mock.clock(on, { now: 1_000 })
+  mock.env(on, {})
+  on('settings.read', () => ({ value: {} }))
+  const session = mock.session(on)
+  const rows = () =>
+    session.appended().map((row) => ({
+      // Notices are named, so the terminal draws them; the model's rows are not.
+      type: row.message.name === 'cc-modpack.scorecard' ? 'notice' : row.message.type,
+      text: row.message.content.map((block) => String(block['text'] ?? '')).join(''),
+      agentId: row.agentId,
+    }))
+  return { clock, rows }
+}
+
+const edit = ($: Engine, file_path: string, old_string: string, new_string: string, agentId?: string) =>
+  $.tool.call({ tool: 'Edit', file_path, old_string, new_string, ...(agentId === undefined ? {} : { agentId }) })
+const modpack = async ($: Engine): Promise<string> =>
+  (await $.command.run({ command: 'modpack', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 200 } })).text ?? ''
+const now = (target: string): Label => ({ feature: 'Edit scorecard', target, when: { kind: 'in-time' } })
+const expected = (label: Label, verdict: Verdict, judged: Judged | undefined): string =>
+  card(label, verdict, renderScorecard('write', [{ answers: judged?.answers ?? {}, model: MODEL }], true))
+const notices = (rows: readonly { readonly type: string; readonly text: string }[]): string[] => rows.filter((row) => row.type === 'notice').map((row) => row.text)
+const modelRows = (rows: readonly { readonly type: string; readonly text: string; readonly agentId: string | undefined }[]) =>
+  rows.filter((row) => row.type === 'user').map((row) => ({ text: row.text, agentId: row.agentId }))
+
+// Off.
+
+for (const [why, options] of [
+  ['every switch is off', {}],
+  ['only Plan scorecard uses the judge', { plan_scorecard: true, typesafe_key: KEY, edit_scorecard_cadence: 'turn-end' }],
+] as const) {
+  test('off when ' + why + ': an edit runs and nothing is judged or shown', { options }, async ($, on) => {
+    const { rows } = floor(on)
+    const fake = judge(on)
+    const ran = tools(on)
+    on('turn.complete', ($$, e) => ({ text: e.answer }))
+    expect(await edit($, '/w/a.ts', 'a', 'DEFECT')).toEqual(OK)
+    await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+    expect(ran).toEqual(['Edit'])
+    expect(fake.judged).toEqual([])
+    expect(rows()).toEqual([])
+  })
+}
+
+// Each edit.
+
+test('a FAIL reaches the model as the call\'s context, and the person as a notice', { options: ON }, async ($, on) => {
+  const { rows } = floor(on)
+  const fake = judge(on)
+  tools(on)
+  const result = await edit($, '/w/a.ts', 'return a', 'return DEFECT')
+  expect(fake.judged.length).toBe(1)
+  const [judged] = fake.judged
+  expect(judged?.url).toBe(JUDGE_URL)
+  expect(judged?.body.state).toEqual({ file: '/w/a.ts', subject: '--- old ---\nreturn a\n--- new ---\nreturn DEFECT' })
+  const shown = expected(now('/w/a.ts'), 'FAIL', judged)
+  expect(shown.startsWith('Edit scorecard ' + MARKS.FAIL + ' [/w/a.ts]:\n- correctness: material defect (P(defect)=0.95)')).toBe(true)
+  expect(result).toEqual({ ...OK, context: [shown] })
+  expect(notices(rows())).toEqual([shown])
+  expect(modelRows(rows())).toEqual([])
+})
+
+test('an UNCERTAIN reaches the model too; a PASS only the person', { options: ON }, async ($, on) => {
+  const { rows } = floor(on)
+  const fake = judge(on)
+  tools(on)
+  const doubt = await edit($, '/w/b.ts', 'x', 'DOUBT')
+  const clean = await edit($, '/w/c.ts', 'x', 'y')
+  const [doubtJudged, cleanJudged] = fake.judged
+  expect(doubt).toEqual({ ...OK, context: [expected(now('/w/b.ts'), 'UNCERTAIN', doubtJudged)] })
+  expect(clean).toEqual(OK)
+  expect(notices(rows())).toEqual([expected(now('/w/b.ts'), 'UNCERTAIN', doubtJudged), expected(now('/w/c.ts'), 'PASS', cleanJudged)])
+  expect(notices(rows())[1]?.startsWith('Edit scorecard ' + MARKS.PASS + ' [/w/c.ts]:\nNo dimension shows a material defect')).toBe(true)
+})
+
+test('a Write is judged by its content, a NotebookEdit by its cell, and an empty Write not at all', { options: ON }, async ($, on) => {
+  floor(on)
+  const fake = judge(on)
+  tools(on, (tool) => (tool === 'NotebookEdit' ? { result: { new_source: 'n = 2', old_source: 'n = 1', cell_type: 'code', language: 'python', edit_mode: 'replace', notebook_path: '/w/n.ipynb', original_file: '', updated_file: '' } } : OK))
+  await $.tool.call({ tool: 'Write', file_path: '/w/new.ts', content: 'export const x = 1\n' })
+  await $.tool.call({ tool: 'Write', file_path: '/w/empty.ts', content: '' })
+  await $.tool.call({ tool: 'NotebookEdit', notebook_path: '/w/n.ipynb', new_source: 'n = 2' })
+  expect(fake.judged.map((judged) => judged.body.state)).toEqual([
+    { file: '/w/new.ts', subject: 'export const x = 1\n' },
+    { file: '/w/n.ipynb', subject: '--- old ---\nn = 1\n--- new ---\nn = 2' },
+  ])
+})
+
+test('a refused or failed edit is never judged and keeps its result', { options: ON }, async ($, on) => {
+  const { rows } = floor(on)
+  const fake = judge(on)
+  const failed = { isError: true, result: 'boom', text: 'boom' } as const
+  tools(on, (tool) => (tool === 'Write' ? { deny: 'no writes here' } : failed))
+  expect(await edit($, '/w/a.ts', 'a', 'DEFECT')).toEqual(failed)
+  expect((await $.tool.call({ tool: 'Write', file_path: '/w/a.ts', content: 'DEFECT' })).deny).toBe('no writes here')
+  expect(fake.judged).toEqual([])
+  expect(rows()).toEqual([])
+})
+
+test('a judge that fails never blocks: the edit keeps its result, a notice says why, and /modpack keeps the cause', { options: ON }, async ($, on) => {
+  const { rows } = floor(on)
+  judge(on, { status: 500 })
+  tools(on)
+  expect(await edit($, '/w/a.ts', 'a', 'DEFECT')).toEqual(OK)
+  expect(notices(rows())).toEqual([skipLine(now('/w/a.ts'), 'judge request failed: HTTP 500')])
+  expect(notices(rows())).toEqual(['Edit scorecard [/w/a.ts]: review skipped: judge request failed: HTTP 500'])
+  expect(modelRows(rows())).toEqual([])
+  expect(await modpack($)).toMatch(/\n {2}Edit scorecard +on, fell back: review skipped: judge request failed: HTTP 500\n/)
+})
+
+test('with no key nothing is sent, and each edit says the review was skipped', { options: { edit_scorecard: true } }, async ($, on) => {
+  const { rows } = floor(on)
+  const fake = judge(on)
+  tools(on)
+  expect(await edit($, '/w/a.ts', 'a', 'b')).toEqual(OK)
+  expect(fake.judged).toEqual([])
+  expect(notices(rows())).toEqual(['Edit scorecard [/w/a.ts]: review skipped: no usable TypeSafe key is set'])
+})
+
+test('a secret in an edit is masked before it leaves the machine', { options: ON }, async ($, on) => {
+  floor(on)
+  const fake = judge(on)
+  tools(on)
+  await edit($, '/w/creds.ts', 'key = ""', 'key = "AKIAIOSFODNN7EXAMPLE"')
+  expect(JSON.stringify(fake.judged)).not.toContain('AKIAIOSFODNN7EXAMPLE')
+  expect(fake.judged[0]?.body.state['subject']).toContain('⟦SECRET:AWS_ACCESS_KEY:REDACTED⟧')
+})
+
+test('a review that takes longer than the hold lets the edit go, and its card comes later as a row', { options: ON }, async ($, on) => {
+  const { clock, rows } = floor(on)
+  const fake = judge(on, { clock, delayMs: () => HOLD_MS + 4_000 })
+  tools(on)
+  const call = edit($, '/w/slow.ts', 'a', 'DEFECT')
+  await clock.settle()
+  await clock.advance(HOLD_MS)
+  expect(await call).toEqual(OK)
+  expect(rows()).toEqual([])
+  await clock.advance(4_000)
+  const late: Label = { feature: 'Edit scorecard', target: '/w/slow.ts', when: { kind: 'late' } }
+  const shown = expected(late, 'FAIL', fake.judged[0])
+  expect(shown.startsWith('Edit scorecard ' + MARKS.FAIL + ' [/w/slow.ts] (arrived late):\n')).toBe(true)
+  expect(notices(rows())).toEqual([shown])
+  expect(modelRows(rows())).toEqual([{ text: shown, agentId: undefined }])
+})
+
+test('a late card for a subagent goes to that agent while it runs, else to main', { options: ON }, async ($, on) => {
+  const { clock, rows } = floor(on)
+  // The session refuses a row for a loop that has ended.
+  on('session.append', { door: 'note' }, ($$, e, next) => (e.agentId === 'ended' ? { deny: 'no running loop has that id' } : next(e)))
+  judge(on, { clock, delayMs: () => HOLD_MS + 1 })
+  tools(on)
+  const calls = [edit($, '/w/sub.ts', 'a', 'DEFECT', 'running'), edit($, '/w/gone.ts', 'a', 'DEFECT', 'ended')]
+  await clock.settle()
+  await clock.advance(HOLD_MS + 1)
+  expect(await Promise.all(calls)).toEqual([OK, OK])
+  expect(modelRows(rows()).map((row) => [row.text.split('\n')[0], row.agentId])).toEqual([
+    ['Edit scorecard ' + MARKS.FAIL + ' [/w/sub.ts] (arrived late):', 'running'],
+    ['Edit scorecard ' + MARKS.FAIL + ' [/w/gone.ts] (arrived late):', undefined],
+  ])
+})
+
+// Turn end.
+
+test('turn end: edits wait for their loop\'s turn to end, then each file is judged once and its card comes as rows on main', { options: TURN_END }, async ($, on) => {
+  const { rows } = floor(on)
+  const fake = judge(on)
+  tools(on)
+  on('turn.complete', ($$, e) => ({ text: e.answer }))
+  expect(await edit($, '/w/a.ts', 'one', 'two')).toEqual(OK)
+  expect(await edit($, '/w/b.ts', 'x', 'DEFECT')).toEqual(OK)
+  expect(await edit($, '/w/a.ts', 'two', 'three')).toEqual(OK)
+  expect(await edit($, '/w/sub.ts', 'p', 'DEFECT', 'agent-1')).toEqual(OK)
+  expect(fake.judged).toEqual([])
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  expect(fake.judged.map((judged) => judged.body.state)).toEqual([
+    { file: '/w/a.ts', subject: '--- old ---\none\n--- new ---\ntwo\n--- old ---\ntwo\n--- new ---\nthree' },
+    { file: '/w/b.ts', subject: '--- old ---\nx\n--- new ---\nDEFECT' },
+  ])
+  const a: Label = { feature: 'Edit scorecard', target: '/w/a.ts', when: { kind: 'turn-end', edits: 2 } }
+  const b: Label = { feature: 'Edit scorecard', target: '/w/b.ts', when: { kind: 'turn-end', edits: 1 } }
+  expect(notices(rows()).sort()).toEqual([expected(a, 'PASS', fake.judged[0]), expected(b, 'FAIL', fake.judged[1])].sort())
+  expect(modelRows(rows())).toEqual([{ text: expected(b, 'FAIL', fake.judged[1]), agentId: undefined }])
+  // The subagent's edits wait for its own turn, and its cards go to main.
+  await $.turn.complete({ answer: 'sub done', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer', agentId: 'agent-1' })
+  expect(fake.judged.map((judged) => judged.body.state['file'])).toEqual(['/w/a.ts', '/w/b.ts', '/w/sub.ts'])
+  const sub: Label = { feature: 'Edit scorecard', target: '/w/sub.ts', when: { kind: 'turn-end', edits: 1 } }
+  expect(modelRows(rows()).slice(1)).toEqual([{ text: expected(sub, 'FAIL', fake.judged[2]), agentId: undefined }])
+  // A turn with no edits judges nothing.
+  await $.turn.complete({ answer: 'again', durationMs: 1, isAborted: false, turnId: 't3', reason: 'answer' })
+  expect(fake.judged.length).toBe(3)
+})
+
+test('turn end: a review slower than the hold lets the turn end, and its rows come when it does', { options: TURN_END }, async ($, on) => {
+  const { clock, rows } = floor(on)
+  const fake = judge(on, { clock, delayMs: (body) => ((body.state['file'] ?? '').includes('slow') ? HOLD_MS + 5_000 : 0) })
+  tools(on)
+  on('turn.complete', ($$, e) => ({ text: e.answer }))
+  await edit($, '/w/fast.ts', 'a', 'DEFECT')
+  await edit($, '/w/slow.ts', 'a', 'DEFECT')
+  const ended = $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  await clock.advance(HOLD_MS)
+  expect(await ended).toEqual({ text: 'done' })
+  expect(notices(rows()).map((text) => text.split('\n')[0])).toEqual(['Edit scorecard ' + MARKS.FAIL + ' [/w/fast.ts] (turn end, 1 edit):'])
+  await clock.advance(5_000)
+  const slow: Label = { feature: 'Edit scorecard', target: '/w/slow.ts', when: { kind: 'turn-end', edits: 1 } }
+  expect(modelRows(rows()).map((row) => row.text.split('\n')[0])).toEqual([
+    'Edit scorecard ' + MARKS.FAIL + ' [/w/fast.ts] (turn end, 1 edit):',
+    'Edit scorecard ' + MARKS.FAIL + ' [/w/slow.ts] (turn end, 1 edit):',
+  ])
+  expect(notices(rows())[1]).toBe(expected(slow, 'FAIL', fake.judged[1]))
+})
+
+// Install.
+
+test('the install refuses to run without a judge, before it registers any hook', { options: ON }, async ($, on) => {
+  const { config } = parse(ON)
+  const settings = config.edit_scorecard
+  if (!settings.enabled) throw new Error('Edit scorecard should be on')
+  const notes: string[] = []
+  expect(() => installEditScorecard(on, settings, (note) => notes.push(note), { outbound: new Outbound({}), ownKeys: [] })).toThrow('no judge was set up for this load')
+  expect(notes).toEqual([])
+})
+
+// Pure logic.
+
+test('changeOf reads each tool as the write route does', () => {
+  expect(changeOf({ tool: 'Edit', file_path: 'a', old_string: 'o', new_string: 'n' }, {})).toEqual({ file: 'a', text: '--- old ---\no\n--- new ---\nn', isWhole: false })
+  expect(changeOf({ tool: 'Write', file_path: 'a', content: 'c' }, {})).toEqual({ file: 'a', text: 'c', isWhole: true })
+  expect(changeOf({ tool: 'Write', file_path: 'a', content: '' }, {})).toBe(null)
+  const cell = { tool: 'NotebookEdit', notebook_path: 'n.ipynb', new_source: 'new' } as const
+  expect(changeOf(cell, { old_source: 'old' })).toEqual({ file: 'n.ipynb', text: '--- old ---\nold\n--- new ---\nnew', isWhole: false })
+  expect(changeOf(cell, {})).toEqual({ file: 'n.ipynb', text: 'new', isWhole: false })
+  expect(changeOf(cell, 'not an object')).toEqual({ file: 'n.ipynb', text: 'new', isWhole: false })
+  expect(changeOf({ ...cell, edit_mode: 'delete' }, { old_source: 'old' })).toEqual({ file: 'n.ipynb', text: '--- old ---\nold\n--- new ---\n', isWhole: false })
+  expect(changeOf(cell, { old_source: 'old', error: 'no such cell' })).toBe(null)
+})
+
+test('TurnChanges keeps each loop apart, a Write stands in for the changes before it, and take forgets', () => {
+  const turns = new TurnChanges()
+  turns.add(undefined, { file: 'a', text: 'e1', isWhole: false })
+  turns.add('sub', { file: 'a', text: 's1', isWhole: false })
+  turns.add(undefined, { file: 'b', text: 'e2', isWhole: false })
+  turns.add(undefined, { file: 'a', text: 'w', isWhole: true })
+  turns.add(undefined, { file: 'a', text: 'e3', isWhole: false })
+  expect(turns.take(undefined)).toEqual([
+    { file: 'a', text: 'w\ne3', edits: 3 },
+    { file: 'b', text: 'e2', edits: 1 },
+  ])
+  expect(turns.take(undefined)).toEqual([])
+  expect(turns.take('sub')).toEqual([{ file: 'a', text: 's1', edits: 1 }])
+})
+
+test('cards name the feature, the verdict, the target and how they came', () => {
+  expect(card({ feature: 'Plan scorecard', target: '', when: { kind: 'in-time' } }, 'PASS', 'body')).toBe('Plan scorecard ' + MARKS.PASS + ':\nbody')
+  expect(card({ feature: 'Edit scorecard', target: 'a', when: { kind: 'turn-end', edits: 1 } }, 'UNCERTAIN', 'b')).toBe('Edit scorecard ? UNCERTAIN [a] (turn end, 1 edit):\nb')
+  expect(skipLine({ feature: 'Plan scorecard', target: 'p.md', when: { kind: 'late' } }, 'why')).toBe('Plan scorecard [p.md] (arrived late): review skipped: why')
+  expect(MARKS).toEqual({ FAIL: String.fromCodePoint(0x26a0, 0xfe0f) + ' FAIL', UNCERTAIN: '? UNCERTAIN', PASS: String.fromCodePoint(0x2713) + ' PASS' })
+})
+
+test('holdMs keeps a second of the budget and never passes HOLD_MS', () => {
+  expect([holdMs(10_000), holdMs(Infinity), holdMs(5_000), holdMs(900), holdMs(0)]).toEqual([HOLD_MS, HOLD_MS, 4_000, 0, 0])
+})
+
+// Property: each review reaches the model at most once and the person once.
+
+/** mulberry32: the same numbers for the same seed. */
+function generator(seed: number): () => number {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const DELAYS: readonly number[] = [0, 1_000, HOLD_MS - 1, HOLD_MS, HOLD_MS + 1, 20_000, 60_000]
+const WORDS: readonly ['DEFECT', 'DOUBT', 'clean', 'DOWN'] = ['DEFECT', 'DOUBT', 'clean', 'DOWN']
+
+test('property: every review is shown once, and a FAIL or UNCERTAIN reaches the model exactly once, in context or as a row', { options: ON }, async ($, on) => {
+  const { clock, rows } = floor(on)
+  const random = generator(0x5c0e)
+  const plan = Array.from({ length: 40 }, (_, n) => ({
+    file: '/w/f' + n + '.ts',
+    word: WORDS[Math.floor(random() * WORDS.length)] ?? 'clean',
+    delay: DELAYS[Math.floor(random() * DELAYS.length)] ?? 0,
+  }))
+  const byFile = new Map(plan.map((step) => [step.file, step]))
+  on('http.fetch', async ($$, e) => {
+    const raw = e.init?.body
+    const body = v.parse(Body, JSON.parse(typeof raw === 'string' ? raw : '{}'))
+    const step = byFile.get(body.state['file'] ?? '')
+    if ((step?.delay ?? 0) > 0) await clock.sleep(step?.delay ?? 0)
+    if (step?.word === 'DOWN') return { value: respond(503, 'down') }
+    return { value: respond(200, JSON.stringify({ answers: answersFor(body), model: MODEL })) }
+  })
+  tools(on)
+  const failures: string[] = []
+  for (const step of plan) {
+    const before = rows().length
+    const call = edit($, step.file, 'a', step.word)
+    await clock.settle()
+    await clock.advance(90_000)
+    const result = await call
+    const added = rows().slice(before)
+    const inContext = result.context?.length ?? 0
+    const asRows = added.filter((row) => row.type === 'user').length
+    const shown = added.filter((row) => row.type === 'notice').length
+    const isAdvice = step.word === 'DEFECT' || step.word === 'DOUBT'
+    const isLate = step.word !== 'DOWN' && step.delay > HOLD_MS
+    if (shown !== 1 || inContext + asRows !== (isAdvice ? 1 : 0)) failures.push(JSON.stringify({ step, inContext, asRows, shown }))
+    if (step.delay !== HOLD_MS && isAdvice && (isLate ? asRows : inContext) !== 1) failures.push('wrong channel ' + JSON.stringify(step))
+  }
+  expect(failures).toEqual([])
+})

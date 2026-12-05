@@ -3,9 +3,10 @@ import type { FeatureConfig, ModpackConfig } from './config'
 import type { FeatureId } from './features'
 import type { Enabled } from './install'
 import { oneLine, type Receipts } from './receipts'
+import { startAskModel } from '../features/ask-model'
 import { startDiagramCheck } from '../features/diagram-check'
 import { startPrivacy } from '../features/privacy'
-import { startSecretMasking } from '../features/secret-masking'
+import { startSecretMasking, stopSecretMasking } from '../features/secret-masking'
 
 /**
  * Runs the session-start work of each running feature: registering a tool, a
@@ -16,6 +17,9 @@ import { startSecretMasking } from '../features/secret-masking'
  *
  *   startOne(config, receipts, 'ask_model', (settings, fellBack) => startAskModel($, settings, fellBack)),
  *
+ * A switched-off feature can have a line too, to take back what an earlier
+ * load left in the process, such as Secret masking's variables.
+ *
  * The starts run together, and session.start has a 10 s budget
  * (docs/spikes.md S4): start work registers and returns. It compiles,
  * renders and fetches nothing.
@@ -23,9 +27,12 @@ import { startSecretMasking } from '../features/secret-masking'
 export async function startFeatures($: EngineInterface, config: ModpackConfig, receipts: Receipts): Promise<void> {
   await Promise.all([
     // Each feature with start work adds its line here.
+    startOne(config, receipts, 'ask_model', (settings, fellBack) => startAskModel($, settings, fellBack)),
     startOne(config, receipts, 'diagram_check', (settings, fellBack) => startDiagramCheck($, fellBack)),
     startOne(config, receipts, 'privacy', (settings, fellBack, note) => startPrivacy($, settings, fellBack, note)),
     startOne(config, receipts, 'secret_masking', () => startSecretMasking($)),
+    // Switched off, Secret masking takes the values an earlier load set out of the environment, which a reload keeps.
+    config.secret_masking.enabled ? Promise.resolve() : stopSecretMasking($),
   ])
 }
 

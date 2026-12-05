@@ -7,6 +7,7 @@ import { Outbound } from '../hooks/core/outbound'
 import { installSecretMasking } from '../hooks/features/secret-masking'
 import {
   Masker,
+  RESULT_TOOLS,
   SETTABLE_NAMES,
   cutRecords,
   detectors,
@@ -15,6 +16,7 @@ import {
   keptNames,
   keyRecord,
   maskBlocks,
+  maskRecord,
   masksDoor,
   namesFromKept,
   namesIn,
@@ -635,7 +637,7 @@ test('on: rows by every door are masked, each name is set and kept before its ro
 })
 
 test(
-  'on: an unknown name, a name the conversation showed before this load, and a token refuse; a path keeps its name; a command with none reads no key',
+  'on: an unknown name, a name the conversation showed before this load, and a token refuse; a path keeps its name; a command with none runs as it came',
   ON,
   async ($, on) => {
     const reads = storeReads(on)
@@ -645,7 +647,9 @@ test(
     environment(on)
     const ran = bottom(on)
     await $.tool.call({ tool: 'Bash', command: 'ls -la' })
-    expect(reads).toEqual([])
+    expect(commandOf(ran[0])).toBe('ls -la')
+    // The key is read once, to mask what ls printed.
+    expect(reads).toEqual([STORE_KEY])
     expect(namesInRow(await $.session.append(row('tool-result', AWS_KEY, 'r1')))).toEqual(['CCMP_AWS_ACCESS_KEY_2'])
     expect(reads).toEqual([STORE_KEY])
     expect((await $.tool.call({ tool: 'Bash', command: 'echo $CCMP_AWS_ACCESS_KEY_2 $' + AWS_NAME + ' ${CCMP_9}x' })).deny).toBe(
@@ -831,14 +835,15 @@ test('on: a store that fails leaves a key of its own and a receipt, and rows are
   expect((await run($, 'modpack')).text ?? '').toMatch(/Secret masking +on, fell back: the placeholder key could not be read or saved, so this load uses a key of its own: /)
 })
 
-test('session start opens the masker, through gui and startFeatures, before any row', ON, async ($, on) => {
+test('session start opens the masker, through gui and startFeatures, before any row, and leaves the values an earlier load set', ON, async ($, on) => {
   const reads = storeReads(on)
-  world(on)
+  const vars = world(on, { [AWS_NAME]: AWS_KEY })
   on('session.start', ($$, e) => ({ cwd: e.cwd }))
   on('command.register', ($$, e) => ({ value: { command: e.name } }))
   on('ui.invalidate', () => ({ value: undefined }))
   await $.session.start({ cwd: '/w', surface: null, isInteractive: false })
   expect(reads).toEqual([STORE_KEY])
+  expect(vars.get(AWS_NAME)).toBe(AWS_KEY)
 })
 
 test("on: a Write or Edit whose stored record would hold a secret has its row's record cut; one without keeps its row", ON, async ($, on) => {
@@ -905,20 +910,118 @@ test('a row that cannot be masked is stored with its text withheld, and leaves a
   ])
 })
 
-test('a call whose names cannot be checked is refused; a call with none runs', async ($, on) => {
+test('a call whose names cannot be checked is refused, and so is one whose result cannot be masked, each with a receipt', async ($, on) => {
+  const notes: string[] = []
   installSecretMasking(
     on,
     settingsOf(),
-    () => {
-      throw new Error('receipts broke')
+    (note) => {
+      // The key's receipt throws, so the masker never opens.
+      if (note.startsWith('the placeholder key')) throw new Error('receipts broke')
+      notes.push(note)
     },
     { outbound: new Outbound({}), ownKeys: [] },
   )
   on('store.get', () => ({ deny: 'store locked' }))
   const ran = bottom(on)
-  expect((await $.tool.call({ tool: 'Bash', command: 'echo $CCMP_1' })).deny).toBe('Secret masking could not check the secret names in this call, so it did not run.')
-  expect((await $.tool.call({ tool: 'Bash', command: 'ls' })).deny).toBe(undefined)
+  const refusal = 'Secret masking could not check this call or what it returned, so it refused it.'
+  expect((await $.tool.call({ tool: 'Bash', command: 'echo $CCMP_1' })).deny).toBe(refusal)
+  // ls runs, but what it printed cannot be masked, so it is refused too.
+  expect((await $.tool.call({ tool: 'Bash', command: 'ls' })).deny).toBe(refusal)
   expect(ran.map(commandOf)).toEqual(['ls'])
+  expect(notes.filter((note) => note.startsWith('a Bash call'))).toEqual([
+    'a Bash call could not be checked for secrets, so it was refused: receipts broke',
+    'a Bash call could not be checked for secrets, so it was refused: receipts broke',
+  ])
+})
+
+test('a result record has every text masked but its bytes, and comes back as the same object when it holds no secret', () => {
+  const masker = maskerOf()
+  const mask = (text: string): string => masker.mask(text)
+  // Bytes that read as a key: masked, they would be broken.
+  const bytes = 'AKIA' + 'QWERTYUIOPASDF12'
+  const name = '$' + AWS_NAME
+  const grep = { mode: 'content', filenames: ['a', 'k-' + AWS_KEY], content: 'a:1:' + AWS_KEY, numFiles: 2, parts: [{ text: AWS_KEY, base64: bytes }], data: bytes, image_data: bytes }
+  expect(maskRecord(grep, mask)).toEqual({ ...grep, filenames: ['a', 'k-' + name], content: 'a:1:' + name, parts: [{ text: name, base64: bytes }] })
+  const image = { stdout: bytes, stderr: AWS_KEY, isImage: true, interrupted: false }
+  expect(maskRecord(image, mask)).toEqual({ ...image, stderr: name })
+  expect(maskRecord({ stdout: bytes, isImage: false }, mask)).toEqual({ stdout: '$CCMP_AWS_ACCESS_KEY_2', isImage: false })
+  const plain = { stdout: 'ok', parts: [1, null, { a: 'b' }] }
+  expect(maskRecord(plain, mask)).toBe(plain)
+  expect(['Read', 'Grep', 'Glob', 'LSP', 'Bash', 'ReadX', 'WebFetch', 'mcp__x__Read'].filter((tool) => RESULT_TOOLS.test(tool))).toEqual(['Read', 'Grep', 'Glob', 'LSP'])
+})
+
+test(
+  'on: a Bash result is masked as the tool returns it, each new name set and kept first, so a script reads a secret and uses its name in one go, after a resume too',
+  ON,
+  async ($, on) => {
+    // A new process after a resume: the kept name comes back with the conversation, and the environment holds no value.
+    const before = keptNames([{ name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }])
+    const host = kept(on, before)
+    mock.store(on, { [STORE_KEY]: keyRecord(KEY) })
+    mock.session(on)
+    conversation(on, { shown: ['cat: $' + AWS_NAME] })
+    const vars = environment(on)
+    const ran: string[] = []
+    on('tool.call', ($$, e) => {
+      if (e.tool === 'Bash') ran.push(e.command)
+      return { result: { stdout: e.tool === 'Bash' && e.command === 'cat creds' ? 'KEY=' + AWS_KEY + '\n' : '21\n', stderr: '', interrupted: false } }
+    })
+    const read = await $.tool.call({ tool: 'Bash', tool_use_id: 'repl_1', command: 'cat creds' })
+    expect(read.result).toEqual({ stdout: 'KEY=$' + AWS_NAME + '\n', stderr: '', interrupted: false })
+    expect(vars.get(AWS_NAME)).toBe(AWS_KEY)
+    // No row is stored between the read and the use.
+    const use = 'echo "$' + AWS_NAME + '" | wc -c'
+    expect((await $.tool.call({ tool: 'Bash', tool_use_id: 'repl_2', command: use })).deny).toBe(undefined)
+    expect(ran).toEqual(['cat creds', use])
+    // The row stored after the script holds the name it got; masking it again changes nothing and keeps nothing new.
+    expect(namesInRow(await $.session.append(row('tool-result', 'KEY=$' + AWS_NAME + '\n', 'r1')))).toEqual([AWS_NAME])
+    expect(host.writes).toEqual([{ value: before, lasts: 'transcript' }])
+  },
+)
+
+test("on: Read results are masked as the tool returns them, a picture's bytes pass, and a call with no secret comes back as it was", ON, async ($, on) => {
+  const vars = world(on)
+  const bytes = 'AKIA' + 'QWERTYUIOPASDF12'
+  const text = (content: string) => ({ type: 'text' as const, file: { filePath: '/w/f', content, numLines: 1, startLine: 1, totalLines: 1 } })
+  const picture = { type: 'image' as const, file: { base64: bytes, type: 'image/png' as const, originalSize: 16 } }
+  on('tool.call', ($$, e) => {
+    if (e.tool !== 'Read') return { result: { stdout: '', stderr: '', interrupted: false } }
+    if (e.file_path === '/w/creds') return { result: text('KEY=' + AWS_KEY + '\n') }
+    return e.file_path === '/w/a.png' ? { result: picture } : { result: text('plain\n') }
+  })
+  expect((await $.tool.call({ tool: 'Read', tool_use_id: 'repl_1', file_path: '/w/creds' })).result).toEqual(text('KEY=$' + AWS_NAME + '\n'))
+  expect(vars.get(AWS_NAME)).toBe(AWS_KEY)
+  expect((await $.tool.call({ tool: 'Read', tool_use_id: 'repl_2', file_path: '/w/a.png' })).result).toEqual(picture)
+  expect((await $.tool.call({ tool: 'Read', tool_use_id: 'repl_3', file_path: '/w/plain' })).result).toEqual(text('plain\n'))
+  expect([...vars.keys()]).toEqual([AWS_NAME])
+})
+
+test('on: a failed command whose output held a secret comes back as a refusal that holds its masked text', ON, async ($, on) => {
+  const vars = world(on)
+  on('tool.call', ($$, e) => {
+    const text = 'Exit code 3\n' + (e.tool === 'Bash' && e.command === 'cat creds; exit 3' ? 'KEY=' + AWS_KEY : 'no such file')
+    return { isError: true as const, result: text, text }
+  })
+  expect((await $.tool.call({ tool: 'Bash', tool_use_id: 'repl_1', command: 'cat creds; exit 3' })).deny).toBe('Exit code 3\nKEY=$' + AWS_NAME)
+  expect(vars.get(AWS_NAME)).toBe(AWS_KEY)
+  const plain = await $.tool.call({ tool: 'Bash', tool_use_id: 'repl_2', command: 'cat nothing' })
+  expect([plain.deny, plain.isError, plain.text]).toEqual([undefined, true, 'Exit code 3\nno such file'])
+})
+
+test('off: session start takes each value the pack can set out of the environment, leaves other variables, and names one it cannot unset', async ($, on) => {
+  const vars = environment(on, { [AWS_NAME]: AWS_KEY, CCMP_1: 'x', CCMP_PATTERN_4: 'y', CCMP_HOME: '/h', HOME: '/home/u' }, ['CCMP_1'])
+  const toasts: string[] = []
+  on('session.start', ($$, e) => ({ cwd: e.cwd }))
+  on('command.register', ($$, e) => ({ value: { command: e.name } }))
+  on('ui.invalidate', () => ({ value: undefined }))
+  on('ui.toast', ($$, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  await $.session.start({ cwd: '/w', surface: null, isInteractive: false })
+  expect([...vars.keys()].sort()).toEqual(['CCMP_1', 'CCMP_HOME', 'HOME'])
+  expect(toasts).toEqual(['cc-modpack: Secret masking is off, but it could not unset $CCMP_1 (held by policy), so the value stays in the environment until Claude Code exits.'])
 })
 
 // Distinct values of each kind, joined from parts.

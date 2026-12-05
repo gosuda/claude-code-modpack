@@ -7,6 +7,9 @@ import type { Receipts, Standing } from './receipts'
 import { startFeatures } from './start'
 
 // Rows are keyed "<plugin>.<field>" and tools "mcp__<plugin>__<name>"; register runs before $ exists.
+// <plugin> is the manifest name both for a --plugin-dir load and for a marketplace install: a live
+// tool.list of each showed mcp__cc-modpack__check_diagram, while registeredBy.plugin read
+// cc-modpack@inline and cc-modpack@cc-modpack (Claude Code 2.1.337).
 const ROW = PLUGIN + '.'
 const SEC_DEFAULT = 'cc-plugin-sec-default'
 
@@ -66,7 +69,6 @@ function refusedRow(label: string, issue: Issue): { readonly label: string; read
 export function gui(on: On, options: PluginOptions, parsed: ParseResult, modules: FeatureModules, receipts: Receipts): void {
   const shown = rowsShown(parsed.config)
   const refused = new Map<string, Issue>(parsed.issues.map((issue) => [issue.key, issue]))
-  const declaresTools = FEATURES.some(({ id }) => (modules[id]?.tools.length ?? 0) > 0)
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -75,7 +77,7 @@ export function gui(on: On, options: PluginOptions, parsed: ParseResult, modules
     await $.command.register({ name: 'modpack', description: 'Show which cc-modpack features run, and what each fell back on.' })
     await startFeatures($, parsed.config, receipts)
     // A start that failed hides its tools, and the engine may have asked for the list already.
-    if (declaresTools) $.ui.invalidate('tool.list')
+    $.ui.invalidate('tool.list')
     return started
   })
 
@@ -95,14 +97,12 @@ export function gui(on: On, options: PluginOptions, parsed: ParseResult, modules
   }).catch(($, e, next) => (next.called ? next(e) : { deny: 'cc-modpack could not check this value, so it was not saved' }))
 
   // A switch-off reload keeps a registered tool listed (docs/spikes.md S4e); dropping it here removes it.
-  if (declaresTools) {
-    on('tool.list', async ($, e, next) => {
-      const listed = await next(e)
-      if (listed.value === undefined) return listed
-      const hidden = new Set([...hiddenTools(parsed.config, modules, receipts)].map((tool) => 'mcp__' + PLUGIN + '__' + tool))
-      return { value: listed.value.filter((tool) => !hidden.has(tool.name)) }
-    }).catch(($, e, next) => next(e))
-  }
+  on('tool.list', async ($, e, next) => {
+    const listed = await next(e)
+    if (listed.value === undefined) return listed
+    const hidden = new Set([...hiddenTools(parsed.config, modules, receipts)].map((tool) => 'mcp__' + PLUGIN + '__' + tool))
+    return { value: listed.value.filter((tool) => !hidden.has(tool.name)) }
+  }).catch(($, e, next) => next(e))
 
   on('command.run', { command: 'modpack' }, async ($) => ({
     text: await status($, options, parsed, receipts),
