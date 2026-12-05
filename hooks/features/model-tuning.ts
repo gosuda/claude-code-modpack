@@ -1,6 +1,6 @@
 import type { On } from 'claude-code'
 import { PLUGIN } from '../core/features'
-import type { Enabled } from '../core/install'
+import type { Enabled, FeatureContext } from '../core/install'
 import { tuningText } from './model-tuning.lib'
 
 const SECTION = PLUGIN + ':model-tuning'
@@ -11,7 +11,7 @@ const SECTION = PLUGIN + ':model-tuning'
  * so the prompt prefix the cache keys on holds. The text is the pack's own
  * fixed table and holds nothing of the person's, so it needs no outbound gate.
  */
-export function installModelTuning(on: On, settings: Enabled<'model_tuning'>): void {
+export function installModelTuning(on: On, settings: Enabled<'model_tuning'>, fellBack: (note: string) => void, ctx: FeatureContext): void {
   const texts = new Map<string, string | null>()
   const textFor = (model: string): string | null => {
     const known = texts.get(model)

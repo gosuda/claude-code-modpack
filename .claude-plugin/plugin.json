@@ -6,6 +6,7 @@
     "name": "gosuda"
   },
   "license": "Apache-2.0",
+  "types": "./types/index.d.ts",
   "userConfig": {
     "typesafe_key": {
       "type": "string",
@@ -513,5 +514,6 @@
       "title": "Secret masking · show labels",
       "description": "Name the kind of secret in each variable name, such as AWS_ACCESS_KEY.",
       "default": true
-    }  }
+    }
+  }
 }

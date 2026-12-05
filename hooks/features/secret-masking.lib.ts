@@ -2,6 +2,7 @@ import type { ApiContentBlock, SessionAppendDoor, ToolCallInput } from 'claude-c
 import * as v from '../vendor/valibot/index.mjs'
 import type { RE2JS } from '../vendor/re2js/index.js'
 import { SECRET_KEYS } from '../core/features'
+import type { OwnKey } from '../core/install'
 import { FORMATS, spans as formatSpans, type Span } from '../core/outbound'
 
 // The tag and its retry on a tag another value holds are ported from omp2
@@ -137,22 +138,14 @@ export type Detector =
   | { readonly kind: 'literal'; readonly label: string; readonly value: string }
   | { readonly kind: 'pattern'; readonly label: string; readonly pattern: RE2JS; readonly group: 0 | 1 }
 
-const OwnKey = v.pipe(v.string(), v.trim(), v.nonEmpty())
-
 /**
  * The detectors in the order they run: the pack's own keys by value, longest
- * first, whatever their shape (read from the raw options, as the outbound gate
- * reads them); the gate's formats; then each extra pattern, matched whole.
+ * first, whatever their shape; the gate's formats; then each extra pattern,
+ * matched whole.
  */
-export function detectors(options: Readonly<Record<string, unknown>>, extraPatterns: readonly RE2JS[]): readonly Detector[] {
-  const own: { readonly label: string; readonly value: string }[] = []
-  for (const key of SECRET_KEYS) {
-    const parsed = v.safeParse(OwnKey, options[key])
-    if (parsed.success) own.push({ label: key.toUpperCase(), value: parsed.output })
-  }
-  own.sort((a, b) => b.value.length - a.value.length)
+export function detectors(ownKeys: readonly OwnKey[], extraPatterns: readonly RE2JS[]): readonly Detector[] {
   return [
-    ...own.map((key): Detector => ({ kind: 'literal', ...key })),
+    ...ownKeys.map((key): Detector => ({ kind: 'literal', ...key })),
     ...FORMATS.map((format): Detector => ({ kind: 'pattern', ...format })),
     ...extraPatterns.map((pattern): Detector => ({ kind: 'pattern', label: PATTERN_LABEL, pattern, group: 0 })),
   ]
@@ -201,10 +194,11 @@ export type Restored = { readonly text: string; readonly missing: readonly strin
 /**
  * Masks secrets as names and puts their values back, for one conversation.
  * Values live in this object and in the process environment, never on disk.
- * A load starts from bindings (name, tag, label: no value) that this process
- * saved for the conversation, each without a value until fill or mask gives
- * it the value its tag names, and from the names the conversation shows,
- * which are never minted again. So a name never stands for a second value.
+ * A load starts from the bindings (name, tag, label: no value) kept with the
+ * conversation, each without a value until fill or mask gives it the value
+ * its tag names, and from the names the conversation shows, which are never
+ * minted again. So a name never stands for a second value, and a secret read
+ * again after a resume gets back its name.
  */
 export class Masker {
   readonly #key: Uint8Array
@@ -301,7 +295,7 @@ export class Masker {
     return { text: restored + text.slice(at), missing }
   }
 
-  /** Every name bound here, with or without a value: what is saved with the conversation. */
+  /** Every name bound here, with or without a value: what is kept with the conversation. */
   bindings(): readonly Binding[] {
     return [...this.#byName.values()].map(({ name, tag, label }) => ({ name, tag, label }))
   }
@@ -588,45 +582,37 @@ export function keyFromStore(value: unknown): Uint8Array | null {
   return Uint8Array.from({ length: key.length / 2 }, (_, index) => Number.parseInt(key.slice(index * 2, index * 2 + 2), 16))
 }
 
-// The bindings this process saved for a conversation, kept in the environment
-// variable CCMP_NAMES so a reload finds them: names, tags and labels, never a
-// value. A child process inherits it, so it names its conversation's session.
+// The bindings kept with the conversation in $.state (lasts: 'transcript'):
+// names, tags and labels, never a value. The transcript file holds them, and
+// whoever can edit the file can change them, so they parse by their version
+// on the way in, as every value read across versions does.
 const NAME_GRAMMAR = String.raw`CCMP_(?:[A-Z0-9_]+_)?[0-9]+`
-const SavedNames = v.object({
-  version: v.literal(1),
-  session: v.string(),
-  names: v.pipe(
-    v.array(
-      v.object({
-        name: v.pipe(v.string(), v.regex(new RegExp('^' + NAME_GRAMMAR + '$'))),
-        tag: v.pipe(v.string(), v.regex(/^[A-Z0-9]{12}$/)),
-        label: v.pipe(v.string(), v.regex(/^[A-Z0-9_]{1,32}$/)),
-      }),
+const KeptNames = v.variant('version', [
+  v.object({
+    version: v.literal(1),
+    names: v.pipe(
+      v.array(
+        v.object({
+          name: v.pipe(v.string(), v.regex(new RegExp('^' + NAME_GRAMMAR + '$'))),
+          tag: v.pipe(v.string(), v.regex(/^[A-Z0-9]{12}$/)),
+          label: v.pipe(v.string(), v.regex(/^[A-Z0-9_]{1,32}$/)),
+        }),
+      ),
+      v.maxLength(1024),
     ),
-    v.maxLength(1024),
-  ),
-})
+  }),
+])
 
-/** The bindings as CCMP_NAMES holds them, for a conversation's session id. */
-export function namesRecord(session: string, names: readonly Binding[]): string {
-  return JSON.stringify({ version: 1, session, names })
+/** The bindings as the conversation keeps them. */
+export function keptNames(names: readonly Binding[]): { readonly version: 1; readonly names: readonly Binding[] } {
+  return { version: 1, names }
 }
 
-/**
- * The bindings CCMP_NAMES holds for this session: none when it is unset or
- * names another session, null when it holds no form this version reads.
- */
-export function namesFromRecord(record: string | undefined, session: string): readonly Binding[] | null {
-  if (record === undefined) return []
-  let value: unknown
-  try {
-    value = JSON.parse(record)
-  } catch {
-    return null
-  }
-  const parsed = v.safeParse(SavedNames, value)
-  if (!parsed.success) return null
-  return parsed.output.session === session ? parsed.output.names : []
+/** The bindings a kept value holds: none when nothing was kept, null for a value of no form this version reads. */
+export function namesFromKept(value: unknown): readonly Binding[] | null {
+  if (value === undefined) return []
+  const parsed = v.safeParse(KeptNames, value)
+  return parsed.success ? parsed.output.names : null
 }
 
 /** The names of the masker's form that a text shows, each once. */

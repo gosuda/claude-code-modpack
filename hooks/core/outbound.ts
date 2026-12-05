@@ -68,7 +68,7 @@ function redactFormats(text: string): string {
   }
 }
 
-/** Secret masking's masker: each secret it finds becomes the keyed placeholder the model sees. */
+/** Secret masking's masker: each secret it finds becomes the variable name the model sees. */
 export type Masker = (text: string) => string
 
 type OwnKey = { readonly value: string; readonly placeholder: string }
@@ -109,7 +109,7 @@ export class Outbound {
    *    ⟦SECRET:<FIELD>:REDACTED⟧. This comes first, so no masker match can
    *    split a key and leave part of it behind.
    * 2. Secret masking's masker, while it is on, so a judge sees the
-   *    placeholders the model sees. A masker that throws makes this throw,
+   *    names the model sees. A masker that throws makes this throw,
    *    and nothing is sent.
    * 3. Every known key and token format becomes ⟦SECRET:LABEL:REDACTED⟧.
    *

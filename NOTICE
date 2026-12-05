@@ -18,6 +18,27 @@ re2js is a port of RE2/J, which derives from RE2 in Go.
 Copyright (c) 2009 The Go Authors
 BSD 3-Clause License; full text in hooks/vendor/re2js/LICENSE-RE2J
 
+nomnoml 1.7.0, in hooks/vendor/nomnoml/ (nomnoml.mjs wraps dist/nomnoml.js
+unchanged)
+Copyright (c) 2020 Daniel Kallin
+MIT License; full text in hooks/vendor/nomnoml/LICENSE
+
+graphre 0.1.3, nomnoml's layout library and a fork of Dagre, in
+hooks/vendor/nomnoml/graphre.mjs (wraps dist/graphre.js unchanged)
+Copyright (c) 2012-2014 Chris Pettitt
+MIT License; full text in hooks/vendor/nomnoml/LICENSE-graphre
+
+resvg-wasm 2.6.2 (@resvg/resvg-wasm), in hooks/vendor/resvg/, unchanged
+Mozilla Public License 2.0; full text in hooks/vendor/resvg/LICENSE
+Its source code is at https://github.com/yisibl/resvg-js, tag v2.6.2.
+
+Noto Sans 2.004 (NotoSans-Regular.ttf), in hooks/vendor/font/
+Copyright 2015 Google LLC. All Rights Reserved.
+SIL Open Font License 1.1; full text in hooks/vendor/font/LICENSE
+
+D2 (Mozilla Public License 2.0, https://d2lang.com) is not part of this
+product. The pack runs the d2 command when it is installed.
+
 Secret masking's placeholder tag, in hooks/features/secret-masking.lib.ts, is
 ported from omp2 (crates/secrets/src/placeholder.rs).
 Copyright (c) 2026 Stencil Labs, Inc.

@@ -1,5 +1,5 @@
 import type { On } from 'claude-code'
-import type { Enabled } from '../core/install'
+import type { Enabled, FeatureContext } from '../core/install'
 import { callKey, LoopGuard, refusal } from './loop-guard.lib'
 
 /**
@@ -10,7 +10,7 @@ import { callKey, LoopGuard, refusal } from './loop-guard.lib'
  * script's thrown error (docs/spikes.md S1). Agents are told apart by
  * `agentId`, which is absent on the main loop.
  */
-export function installLoopGuard(on: On, settings: Enabled<'loop_guard'>, fellBack: (note: string) => void): void {
+export function installLoopGuard(on: On, settings: Enabled<'loop_guard'>, fellBack: (note: string) => void, ctx: FeatureContext): void {
   const guard = new LoopGuard(settings.limit)
 
   on('tool.call', async ($, e, next) => {

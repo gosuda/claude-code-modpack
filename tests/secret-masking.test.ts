@@ -1,8 +1,8 @@
-import type { ApiContentBlock, On, SessionAppendInput, ToolCallInput } from 'claude-code'
+import type { ApiContentBlock, On, SessionAppendInput, StateValue, ToolCallInput } from 'claude-code'
 import { expect, mock, test, type Engine } from 'claude-code/testing'
 import { RE2JS } from '../hooks/vendor/re2js/index.js'
 import { parse } from '../hooks/core/config'
-import type { Enabled } from '../hooks/core/install'
+import { ownKeys, type Enabled } from '../hooks/core/install'
 import { Outbound } from '../hooks/core/outbound'
 import { installSecretMasking } from '../hooks/features/secret-masking'
 import {
@@ -12,12 +12,12 @@ import {
   detectors,
   hmacSha256,
   keyFromStore,
+  keptNames,
   keyRecord,
   maskBlocks,
   masksDoor,
-  namesFromRecord,
+  namesFromKept,
   namesIn,
-  namesRecord,
   recordHoldsSecret,
   references,
   restoreCall,
@@ -25,6 +25,7 @@ import {
   tagOf,
   withExports,
   withheldBlocks,
+  type Binding,
   type FileCall,
 } from '../hooks/features/secret-masking.lib'
 
@@ -38,7 +39,6 @@ const OWN_KEY = 'ts1.' + BODY + '#!~'
 const KEY = Uint8Array.from({ length: 32 }, (_, index) => index)
 const OTHER_KEY = Uint8Array.from({ length: 32 }, (_, index) => 255 - index)
 const STORE_KEY = 'secret-masking-key'
-const SESSION = 'session-1'
 const AWS_NAME = 'CCMP_AWS_ACCESS_KEY_1'
 const ID = 'toolu_01'
 
@@ -53,7 +53,7 @@ function settingsOf(options: Readonly<Record<string, unknown>> = {}): Enabled<'s
 
 function maskerOf(options: Readonly<Record<string, unknown>> = {}, key: Uint8Array = KEY): Masker {
   const settings = settingsOf(options)
-  return new Masker(key, detectors(options, settings.extraPatterns), settings)
+  return new Masker(key, detectors(ownKeys(options), settings.extraPatterns), settings)
 }
 
 test('SHA-256 and HMAC-SHA256 match reference vectors, and the tag matches omp2', () => {
@@ -146,7 +146,7 @@ test('masking is deterministic and idempotent, a repeated value keeps its name, 
 
 test('a name the conversation shows is never minted again, and a bound name takes back the value its tag names', () => {
   const settings = settingsOf()
-  const found = detectors({}, settings.extraPatterns)
+  const found = detectors([], settings.extraPatterns)
   const reserved = new Masker(KEY, found, settings, [], [AWS_NAME])
   expect(reserved.mask(AWS_KEY_2)).toBe('$CCMP_AWS_ACCESS_KEY_2')
   expect(reserved.valueOf(AWS_NAME)).toBe(null)
@@ -225,16 +225,16 @@ test('every door is decided, and each masks', () => {
   expect(doors.filter(masksDoor)).toEqual(doors)
 })
 
-test('CCMP_NAMES holds names, tags and labels for one session, and parses by its version', () => {
+test('the kept names hold names, tags and labels, never a value, and parse by their version', () => {
   const masker = maskerOf()
   masker.mask(AWS_KEY)
-  const record = namesRecord(SESSION, masker.bindings())
-  expect(record).not.toContain(AWS_KEY)
-  expect(namesFromRecord(record, SESSION)).toEqual([{ name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }])
-  expect(namesFromRecord(record, 'another session')).toEqual([])
-  expect(namesFromRecord(undefined, SESSION)).toEqual([])
-  for (const bad of ['{', 'null', JSON.stringify({ version: 2, session: SESSION, names: [] }), record.replace(AWS_NAME, 'CCMP_HOME')]) {
-    expect(namesFromRecord(bad, SESSION)).toBe(null)
+  const record = keptNames(masker.bindings())
+  expect(JSON.stringify(record)).not.toContain(AWS_KEY)
+  expect(namesFromKept(JSON.parse(JSON.stringify(record)))).toEqual([{ name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }])
+  expect(namesFromKept(undefined)).toEqual([])
+  const bound = { name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }
+  for (const bad of [null, '{}', { names: [bound] }, { version: 2, names: [bound] }, { version: 1, names: [{ ...bound, name: 'CCMP_HOME' }] }, { version: 1, names: [{ ...bound, tag: AWS_KEY }] }]) {
+    expect(namesFromKept(bad)).toBe(null)
   }
 })
 
@@ -520,7 +520,7 @@ function bottom(on: On): ToolCallInput[] {
   return ran
 }
 
-/** The names the pack sets and reads beneath it, CCMP_NAMES aside. */
+/** The names the pack sets and reads beneath it. */
 type EnvCalls = { readonly sets: string[]; readonly gets: string[] }
 
 /** The process environment beneath the pack: each set is kept, each get answered from it, a set of a name in `held` refused. */
@@ -532,11 +532,11 @@ function environment(
 ): Map<string, string> {
   const vars = new Map(Object.entries(initial))
   on('env.get', ($, e) => {
-    if (e.name !== 'CCMP_NAMES') calls.gets.push(e.name)
+    calls.gets.push(e.name)
     return { value: vars.get(e.name) }
   })
   on('env.set', ($, e) => {
-    if (e.name !== 'CCMP_NAMES') calls.sets.push(e.name)
+    calls.sets.push(e.name)
     if (held.includes(e.name)) return { value: { deny: 'held by policy' } }
     if (e.value === undefined) vars.delete(e.name)
     else vars.set(e.name, e.value)
@@ -545,11 +545,25 @@ function environment(
   return vars
 }
 
-/** The conversation beneath the pack: its session id and the texts its messages show, both read when asked. */
-function conversation(on: On, state: { id: string; shown: readonly string[] } = { id: SESSION, shown: [] }): { id: string; shown: readonly string[] } {
-  on('session.id', () => ({ value: state.id }))
+/** The conversation beneath the pack: the texts its messages show, read when asked. */
+function conversation(on: On, state: { shown: readonly string[] } = { shown: [] }): { shown: readonly string[] } {
   on('session.messages', () => ({ value: state.shown.map((text) => ({ role: 'user' as const, content: [{ type: 'text' as const, text }] })) }))
   return state
+}
+
+type KeptValue = StateValue<'cc-modpack', 'secret-names'>
+/** What the conversation keeps of Secret masking's names, as the engine's $.state holds it beneath the pack, and each write with its `lasts`. */
+type Kept = { value: KeptValue | undefined; readonly writes: { readonly value: KeptValue; readonly lasts: string | undefined }[] }
+
+function kept(on: On, value?: KeptValue): Kept {
+  const host: Kept = { value, writes: [] }
+  on('state.get', { plugin: 'cc-modpack', key: 'secret-names' }, () => ({ value: { value: host.value, version: host.writes.length } }))
+  on('state.set', { plugin: 'cc-modpack', key: 'secret-names' }, ($$, e) => {
+    host.writes.push({ value: e.value, lasts: e.lasts })
+    host.value = e.value
+    return { value: { isSet: true, version: host.writes.length } }
+  })
+  return host
 }
 
 /** Everything a load of the pack with Secret masking on reads beneath it. */
@@ -593,21 +607,24 @@ test('off: no row is masked, and a name reaches the tool as it is, with nothing 
   expect([...vars.keys()]).toEqual([])
 })
 
-test('on: rows by every door are masked, each name is set before its row is stored, and Bash runs unchanged with the value set', ON, async ($, on) => {
+test('on: rows by every door are masked, each name is set and kept before its row is stored, and Bash runs unchanged with the value set', ON, async ($, on) => {
+  const host = kept(on)
   const vars = world(on)
   const ran = bottom(on)
   const setWhenStored: (string | undefined)[] = []
+  const keptWhenStored: number[] = []
   on('session.append', { door: 'tool-result' }, ($$, e, next) => {
     setWhenStored.push(vars.get(AWS_NAME))
+    keptWhenStored.push(host.writes.length)
     return next(e)
   })
   const stored = await $.session.append(row('tool-result', 'cat: ' + AWS_KEY, 'r1'))
   expect(JSON.stringify(stored)).not.toContain(AWS_KEY)
   expect(namesInRow(stored)).toEqual([AWS_NAME])
   expect(setWhenStored).toEqual([AWS_KEY])
-  const record = vars.get('CCMP_NAMES') ?? ''
-  expect(record).not.toContain(AWS_KEY)
-  expect(namesFromRecord(record, SESSION)?.map(({ name }) => name)).toEqual([AWS_NAME])
+  expect(keptWhenStored).toEqual([1])
+  expect(host.writes).toEqual([{ value: { version: 1, names: [{ name: AWS_NAME, tag: expect.any(String), label: 'AWS_ACCESS_KEY' }] }, lasts: 'transcript' }])
+  expect(JSON.stringify(host.writes)).not.toContain(AWS_KEY)
   for (const door of ['prompt', 'command', 'response', 'tool-message', 'delivery', 'attachment', 'hook-context', 'note', 'compaction', 'notice', 'queue'] as const) {
     expect(namesInRow(await $.session.append(row(door, 'key ' + AWS_KEY, door)))).toEqual([AWS_NAME])
   }
@@ -624,7 +641,7 @@ test(
     const reads = storeReads(on)
     mock.store(on)
     mock.session(on)
-    conversation(on, { id: SESSION, shown: ['earlier: $CCMP_AWS_ACCESS_KEY_1'] })
+    conversation(on, { shown: ['earlier: $CCMP_AWS_ACCESS_KEY_1'] })
     environment(on)
     const ran = bottom(on)
     await $.tool.call({ tool: 'Bash', command: 'ls -la' })
@@ -667,12 +684,12 @@ test('on: a name that cannot be set goes into the command as an export line, wit
   )
 })
 
-test('on: after a reload a saved name takes back its value from the environment when its tag checks out', ON, async ($, on) => {
-  const record = namesRecord(SESSION, [{ name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }])
+test('on: after a reload a kept name takes back its value from the environment when its tag checks out', ON, async ($, on) => {
+  kept(on, keptNames([{ name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }]))
   mock.store(on, { [STORE_KEY]: keyRecord(KEY) })
   mock.session(on)
-  conversation(on, { id: SESSION, shown: ['$' + AWS_NAME] })
-  const vars = environment(on, { CCMP_NAMES: record, [AWS_NAME]: AWS_KEY })
+  conversation(on, { shown: ['$' + AWS_NAME] })
+  const vars = environment(on, { [AWS_NAME]: AWS_KEY })
   const ran = bottom(on)
   expect((await $.tool.call({ tool: 'Bash', command: 'echo $' + AWS_NAME })).deny).toBe(undefined)
   expect(commandOf(ran[0])).toBe('echo $' + AWS_NAME)
@@ -681,26 +698,67 @@ test('on: after a reload a saved name takes back its value from the environment 
 })
 
 test('on: a value whose tag does not check out gives no value back, and the value its tag names takes the name back', ON, async ($, on) => {
-  const record = namesRecord(SESSION, [{ name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }])
+  kept(on, keptNames([{ name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }]))
   mock.store(on, { [STORE_KEY]: keyRecord(KEY) })
   mock.session(on)
   conversation(on)
-  const vars = environment(on, { CCMP_NAMES: record, [AWS_NAME]: AWS_KEY_2 })
+  const vars = environment(on, { [AWS_NAME]: AWS_KEY_2 })
   bottom(on)
   expect((await $.tool.call({ tool: 'Bash', command: 'echo $' + AWS_NAME })).deny).toMatch(/^Secret masking refused this call\. \$CCMP_AWS_ACCESS_KEY_1 holds no secret/)
   expect(namesInRow(await $.session.append(row('tool-result', AWS_KEY_2 + ' ' + AWS_KEY, 'r1')))).toEqual(['CCMP_AWS_ACCESS_KEY_2', AWS_NAME])
   expect(vars.get(AWS_NAME)).toBe(AWS_KEY)
 })
 
-test('on: a record of another session gives no value back: a child process or a conversation swapped in', ON, async ($, on) => {
-  const record = namesRecord('parent-session', [{ name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }])
+test('on: a variable whose name the conversation keeps no binding for gives no value back, as in a child process that inherits it', ON, async ($, on) => {
+  kept(on)
   mock.store(on, { [STORE_KEY]: keyRecord(KEY) })
   mock.session(on)
-  conversation(on, { id: SESSION, shown: ['$' + AWS_NAME] })
-  environment(on, { CCMP_NAMES: record, [AWS_NAME]: AWS_KEY })
+  conversation(on, { shown: ['$' + AWS_NAME] })
+  environment(on, { [AWS_NAME]: AWS_KEY })
   bottom(on)
   expect((await $.tool.call({ tool: 'Bash', command: 'echo $' + AWS_NAME })).deny).toMatch(/^Secret masking refused this call\. \$CCMP_AWS_ACCESS_KEY_1 holds no secret/)
   expect(namesInRow(await $.session.append(row('tool-result', AWS_KEY, 'r1')))).toEqual(['CCMP_AWS_ACCESS_KEY_2'])
+})
+
+test('on: after a resume in a new process, a secret read again gets back its kept name, and what is kept then is what was kept before', ON, async ($, on) => {
+  // A new process: the kept names come back with the conversation, the environment holds none of the values.
+  const before = keptNames([{ name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }])
+  const host = kept(on, before)
+  mock.store(on, { [STORE_KEY]: keyRecord(KEY) })
+  mock.session(on)
+  conversation(on, { shown: ['cat: $' + AWS_NAME] })
+  const vars = environment(on)
+  const ran = bottom(on)
+  expect((await $.tool.call({ tool: 'Bash', command: 'echo $' + AWS_NAME })).deny).toMatch(/^Secret masking refused this call. \$CCMP_AWS_ACCESS_KEY_1 holds no secret/)
+  expect(namesInRow(await $.session.append(row('tool-result', 'cat: ' + AWS_KEY, 'r1')))).toEqual([AWS_NAME])
+  expect(vars.get(AWS_NAME)).toBe(AWS_KEY)
+  expect((await $.tool.call({ tool: 'Bash', command: 'echo $' + AWS_NAME })).deny).toBe(undefined)
+  expect(commandOf(ran[0])).toBe('echo $' + AWS_NAME)
+  // The next resume starts from the same kept names, so it gives the same name again.
+  expect(host.writes).toEqual([{ value: before, lasts: 'transcript' }])
+})
+
+test('on: kept names of a form this version cannot read leave a receipt, and the names the conversation shows are not minted again', ON, async ($, on) => {
+  kept(on, { version: 1, names: [{ name: 'CCMP_HOME', tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }] })
+  mock.store(on, { [STORE_KEY]: keyRecord(KEY) })
+  mock.session(on)
+  conversation(on, { shown: ['$' + AWS_NAME] })
+  environment(on, { [AWS_NAME]: AWS_KEY })
+  on('settings.read', () => ({ value: {} }))
+  expect(namesInRow(await $.session.append(row('tool-result', AWS_KEY, 'r1')))).toEqual(['CCMP_AWS_ACCESS_KEY_2'])
+  expect((await run($, 'modpack')).text ?? '').toMatch(
+    /Secret masking +on, fell back: the secret names kept with the conversation have a form this version cannot read, so names from before this load hold no secret/,
+  )
+})
+
+test('on: a kept-names write the engine refuses leaves a receipt, and the row is still stored masked', ON, async ($, on) => {
+  on('state.set', { plugin: 'cc-modpack', key: 'secret-names' }, () => ({ deny: 'over the cap' }))
+  world(on)
+  on('settings.read', () => ({ value: {} }))
+  const stored = await $.session.append(row('tool-result', AWS_KEY, 'r1'))
+  expect(namesInRow(stored)).toEqual([AWS_NAME])
+  expect(JSON.stringify(stored)).not.toContain(AWS_KEY)
+  expect((await run($, 'modpack')).text ?? '').toMatch(/fell back: the secret names could not be kept with the conversation \(.*over the cap.*\), so after a resume/)
 })
 
 test('on: a conversation swap the engine refuses keeps the masker', ON, async ($, on) => {
@@ -734,18 +792,20 @@ test('off: the prompt gains no section', async ($, on) => {
 })
 
 test('on: a key in $.store gives the tags', ON, async ($, on) => {
-  const vars = world(on, {}, { [STORE_KEY]: keyRecord(KEY) })
+  const host = kept(on)
+  world(on, {}, { [STORE_KEY]: keyRecord(KEY) })
   await $.session.append(row('tool-result', AWS_KEY, 'r1'))
-  expect(namesFromRecord(vars.get('CCMP_NAMES'), SESSION)).toEqual([{ name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }])
+  expect(host.value).toEqual(keptNames([{ name: AWS_NAME, tag: tagOf(KEY, AWS_KEY), label: 'AWS_ACCESS_KEY' }]))
 })
 
 test('on: with no key in $.store one is made, saved and used', ON, async ($, on) => {
   const writes = storeWrites(on)
-  const vars = world(on)
+  const host = kept(on)
+  world(on)
   await $.session.append(row('tool-result', AWS_KEY, 'r1'))
   expect(writes.length).toBe(1)
   const saved = keyFromStore(writes[0])
-  expect(saved === null ? 'no key saved' : namesFromRecord(vars.get('CCMP_NAMES'), SESSION)?.map(({ tag }) => tag)).toEqual([tagOf(saved ?? KEY, AWS_KEY)])
+  expect(saved === null ? 'no key saved' : host.value?.names.map(({ tag }) => tag)).toEqual([tagOf(saved ?? KEY, AWS_KEY)])
 })
 
 test('on: a stored key of another form is left alone, and a key of its own still masks, with a receipt in /modpack', ON, async ($, on) => {
@@ -808,7 +868,7 @@ test("on: a Write or Edit whose stored record would hold a secret has its row's 
 test('the outbound gate masks with the names the model sees, and sends nothing before the masker opens', async ($, on) => {
   const notes: string[] = []
   const gate = new Outbound({})
-  installSecretMasking(on, settingsOf(), (note) => notes.push(note), gate, {})
+  installSecretMasking(on, settingsOf(), (note) => notes.push(note), { outbound: gate, ownKeys: [] })
   // The test's own session.append hook would be a second without a matcher, so the kit stores rows alone.
   mock.store(on)
   conversation(on)
@@ -833,7 +893,7 @@ class Broken extends RE2JS {
 
 test('a row that cannot be masked is stored with its text withheld, and leaves a receipt', async ($, on) => {
   const notes: string[] = []
-  installSecretMasking(on, { ...settingsOf(), extraPatterns: [new Broken()] }, (note) => notes.push(note), new Outbound({}), {})
+  installSecretMasking(on, { ...settingsOf(), extraPatterns: [new Broken()] }, (note) => notes.push(note), { outbound: new Outbound({}), ownKeys: [] })
   mock.store(on)
   conversation(on)
   environment(on)
@@ -852,8 +912,7 @@ test('a call whose names cannot be checked is refused; a call with none runs', a
     () => {
       throw new Error('receipts broke')
     },
-    new Outbound({}),
-    {},
+    { outbound: new Outbound({}), ownKeys: [] },
   )
   on('store.get', () => ({ deny: 'store locked' }))
   const ran = bottom(on)

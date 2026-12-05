@@ -26,14 +26,14 @@ The raw receipts stay on the machine that ran them and are not in this repositor
 | S5 | Vendored Valibot and re2js under strict `tsc` | pass | `declaration: true` and `skipLibCheck: true` |
 | S6 | OpenRouter Decisions | not run: needs a key | Owed before Wave 4 |
 | S7 | Does `DISABLE_NON_ESSENTIAL_MODEL_CALLS` refuse the plugin's model calls? Is `$.env.set` visible? | partial | The variable refuses nothing. Privacy sets `DISABLE_TELEMETRY` with `$.env.set` at session start, which stopped the telemetry batches in Wave 2; it writes no settings file. Hook-level evidence only, as accepted on 2026-12-04 |
-| S8 | Secret masking | pass in both modes, REPL and Poll rows included; restore through environment variables passes in auto mode (Wave 2b) | Masks rows at every `session.append` door as names of variables it sets with `$.env.set` (literal names only). Bash runs as written; file content gets the values at `tool.call`, innermost of the pack's hooks |
+| S8 | Secret masking | pass in both modes, REPL and Poll rows included; restore through environment variables passes in auto mode (Wave 2b); names survive a resume (Wave 3); but a Code Mode script gets command output unmasked, and the record of its calls can keep a value (Wave 3 verify) | Masks rows at every `session.append` door as names of variables it sets with `$.env.set` (literal names only), and keeps each name's tag with the conversation. Bash runs as written; file content gets the values at `tool.call`, innermost of the pack's hooks |
 | S9 | Can project settings set plugin options? | pass | Options never come from project or local settings |
 | S10 | Hook order within one plugin | pass | The first registered hook is outermost, so the unmask hook is registered last |
 | S11 | Does nomnoml run in the mod environment? | pass | Runs in-process, with no bun or node fallback |
-| S12 | resvg-wasm SVG to PNG, and which terminals show it | partial | PNG works, but terminal display is unverified, so ASCII or source is the default |
+| S12 | resvg-wasm SVG to PNG, and which terminals show it | partial | The terminal gets the PNG as an `Image` whose alt is D2's text drawing, or the source. tmux without passthrough draws the alt (Wave 3). A picture in a real terminal is owed |
 | S13 | d2 through `$.process.run` | pass | Stdin, with `d2 validate --json` for `check_diagram` |
-| S14a | Desktop `AssistantMessage` drawn as `Svg` | not run: no desktop session | The plan's fallback |
-| S14b, S14c | `SendUserFile` guard | blocked: no session offered the tool | The Write/Edit guard is the verified layer |
+| S14a | Desktop `AssistantMessage` drawn as `Svg` | kit tests only: no desktop session | An `AssistantMessage` hook draws each closed top-level `d2` or `nomnoml` fence as `Svg` and each `mermaid` fence as the notice line. It passes kit tests on desktop, VS Code and mobile; live checks are owed |
+| S14b, S14c | `SendUserFile` guard | blocked: no session offered the tool | A `tool.call` guard refuses a `SendUserFile` that would show Mermaid, checked in the kit only. The Write/Edit guard is the verified layer |
 
 ## Findings
 
@@ -177,7 +177,7 @@ What the pack does:
 
 **Wave 2b checks.** Run w2b-core `live`, 2.1.337: an interactive session in a throwaway config folder that was never logged in, with `judge_base_url: "http://bad.example"` and `loop_guard_limit: 0` seeded in its user settings. Receipts: `~/.local/share/claude-code-modpack/spikes/wave2b/w2b-core/`.
 - The dialog listed the six key fields first. It draws the focused field's description under the list. At 200 by 50 the list ran past the screen and the description was cut off; at 200 by 120 the TypeSafe key's guidance showed. So the first key's title carries the guidance too: "TypeSafe key · enter keys here, change the rest in /config" drew whole at 200 by 50.
-- A toast at start read "cc-modpack: 2 option problems. Each uses its default. Run /modpack.". It showed again after a hot reload. `/modpack` listed both problems.
+- A toast at start read "cc-modpack: 2 option problems. Each uses its default. Run /modpack.". `/modpack` listed both problems. The Wave 2b verifier then changed a row in `/config`: the reload drew the toast's title alone above the open panel, and the toast was gone when the panel closed. So the refused row's label is what a `/config` user sees.
 - In `/config` both refused rows showed, though Stop gate and Loop guard were off: "Judge · base URL (refused, using the default)" and "Loop guard · limit (refused, using 4)".
 - The menu's editor for a row drew the manifest's description, not the one `config.describe` answered, though `$.config.list` returned the answered one. The list draws no description for a plugin row. So the label carries the refusal.
 - Each launch in that folder re-laid `.claude-plugin/types/claude-code-tools/index.d.ts` from its own tool list, even with `--strict-mcp-config`. The file was restored from a snapshot.
@@ -234,7 +234,7 @@ An `api-error` 429 from `$.model.complete` means "unavailable now", with no fall
 
 ### S8: secret masking
 
-Runs: a4 `s8-a` and `s8-resume`; Wave 2 w2-verify; Wave 2b w2b-mask (raw receipts: `~/.local/share/claude-code-modpack/spikes/wave2b/w2b-mask/`).
+Runs: a4 `s8-a` and `s8-resume`; Wave 2 w2-verify; Wave 2b w2b-mask (raw receipts: `~/.local/share/claude-code-modpack/spikes/wave2b/w2b-mask/`); Wave 3 w2c-contract-mask (raw receipts: `~/.local/share/claude-code-modpack/spikes/wave3/w2c-contract-mask/`).
 
 **Wave 0 and Wave 2: restore by rewrite.** Placeholders read `⟦SECRET:LABEL:TAG⟧`, and an innermost `tool.call` hook wrote the values back into Bash commands and file content.
 - The seeded AWS key stayed out of the transcript (across a resume), the stream output, the debug logs and every engine body seen at `http.fetch`, in both modes (a4 `s8-a`, `s8-resume`; w2-verify `off-M` and `on`, with a control run that leaked it). Poll results and REPL rows carried placeholders only.
@@ -244,7 +244,7 @@ Runs: a4 `s8-a` and `s8-resume`; Wave 2 w2-verify; Wave 2b w2b-mask (raw receipt
 
 **Wave 2b: restore through environment variables.**
 - `$.env.set` takes only a literal name. `claude plugin validate` refused a concatenation, a template with a substitution and a `const`: "$.env.set takes a literal name as its first argument, so the variables a module reads and writes can be listed". So a name cannot carry the tag. A `switch` with one literal call per name passes, and `validate` lists every name.
-- `$.state` with `lasts: "transcript"` needs a types contract that `plugin.json` names ("cc-modpack.secret-names is not declared"). The pack does not use it.
+- `$.state` with `lasts: "transcript"` needs a types contract that `plugin.json` names ("cc-modpack.secret-names is not declared"). Wave 3 declares it in `types/index.d.ts`.
 - A second unmatched `prompt.compose` hook in one module fails `validate`; a matcher on `model` passes.
 - A variable set with `$.env.set` reached Bash in both modes. Code Mode off: `echo "$CCMP_PROBE_1"` printed the value. Code Mode on: a script's `$` printed it, with no permission prompt.
 - Claude Code asks before any Bash command that reads a variable: "A variable in this command can't be checked before it runs". An allow rule does not cover it. In auto mode the classifier settles that ask and accepted every such command. In default mode the person must approve it, and `claude -p` refuses it.
@@ -257,11 +257,30 @@ Live checks of the built feature (haiku for Code Mode off, sonnet for Code Mode 
 - **Code Mode on, `write()`**: inside the project folder it ran with no prompt, because auto mode lets a script's edits inside the project through without a classifier. The file held the real key, and the stored record was cut. Outside the project folder it asked, and the prompt's diff showed the key (`1 KEY=AKIA…`). Denied, nothing was written.
 - **Code Mode on, the other doors and a reload** (runs `on2`, `on3`): a key typed in a prompt, a key typed while Claude was busy (its `queue-operation` record), and `! cat creds.txt` (the `bash-stdout` row) were all stored as names; the transcripts held the keys 0 times. Claude named the prompt section's example names, so the section was sent. Those examples were real name forms then; the section now writes `$CCMP_<KIND>_<n>` instead. After two hot reloads of the module (an edit of its source, seen in the debug log as `reloaded`, each followed by `session.start`), both names gave 21 with no file read again. After `/clear`, `env | grep -c '^CCMP_AWS'` printed 0: the values had left the environment.
 
+**Wave 3: names kept with the conversation.** Run w2c-contract-mask, 2.1.337.
+- Probe `p1` (`-p`, a probe plugin that keeps a value after each Bash call): the kept value joins the transcript once per turn, as a `state:kept` notice after the turn's last reply. The tool results that came before it were stored first. So a process killed mid-turn leaves names shown that no kept binding holds, and the pack still reads the conversation for names it must not mint again.
+- Probe `i1` (interactive): every `$.state` read of one dispatch sees one moment. In a `session.load` hook, a read after `next(e)` still answered what stood before the swap. On `/resume` inside one process the order was: `session.load` before `next`, `session.end`, the engine's `state.set` bringing the kept value back (origin `engine`, `ifVersion: 0`), then `next(e)` resolving. The next dispatch read the restored value; after `/clear` it read none. So the masker drops at `session.load` and opens at its next use.
+- `claude plugin test` hosts `$.state`, but has no core answer for `session.load`, and a test hook may not answer `{ id }`. A successful swap is checked live only.
+- Live, Code Mode on, auto mode, haiku, a scratch copy as `--plugin-dir` (run `live`): `cat creds.txt` showed `$CCMP_AWS_ACCESS_KEY_1`, and `echo "$CCMP_AWS_ACCESS_KEY_1" | wc -c` printed 21. After `--resume` in a new process, a second read showed `_1` again and the count was 21. After a second `--resume`, the count before a read was refused (the new process held no value), and after the read the name was `_1` and the count 21. Then `/clear` (`env | grep -c '^CCMP_AWS'` printed 0) and `/resume` in the same process: the read showed `_1` and the count was 21. The transcript held the key 0 times and `_2` 0 times. Its `state:kept` notice held the name, tag and label only.
+- `-p` without auto mode (run `p2`): a Write of the read line into `out.txt` was refused, as no one could approve it. The stream held the key once, in `result.permission_denials`, the call's input after the restore. The `permission_denied` event has no input field. The transcript held the key 0 times.
+- `-p --permission-mode auto` (run `p3`): a Write of the same line to a folder outside the project was refused with "Classifier unavailable". The denial held the call as written, with the name, so the stream and the transcript held the key 0 times.
+
+**Wave 3 verify.** Run w2c-verify, 2.1.337, haiku, with Loop guard, Secret masking, Model tuning and Privacy on and an observer plugin loaded second, which kept counts per `http.fetch` body, never the body (raw receipts: `~/.local/share/claude-code-modpack/spikes/wave3/w2c-verify/`).
+- The observer works: with Secret masking off (`p0`) it found the seeded key 7 times in 4 `/v1/messages` bodies. With it on, the key appeared 0 times in 18 bodies with Code Mode off (`p1`, `p1b`, `p2`, `p3`, `p4`) and 0 times in 37 with Code Mode on (`i1`–`i3`, `f1`). In each conversation every body after the read carried the `$CCMP_` name; the bodies without one came before the read, or belonged to the conversation `/clear` started. Every body was a string. No separate classifier request reached `http.fetch`; the auto mode refusals name a server-side classifier.
+- Code Mode on, a script's `$` gets a command's output before any masking. In `i1` the model's script cut the key out of `cat`'s output and ran `echo ${X} | wc -c`. That command ran with the value, and the transcript's virtual `Bash` tool_use row for it held the key once. By the types, `session.append` cannot rewrite a tool_use block (the engine puts it back), so the pack cannot mask that row.
+- The same timing after `--resume`: a script that ran `cat` and then `echo "$CCMP_AWS_ACCESS_KEY_1"` had its second call refused, because the name gets its value when the masked result row is stored, after the script. The next call printed 21.
+- A probe plugin's `tool.call` hook on `Bash` that rewrote the result after `next(e)` changed what a Code Mode script got back. So a mask at `tool.call` would reach scripts. The pack does not do this.
+- Resume (`i1`–`i3`): the name stayed `_1` after two `--resume`s and after `/clear` then `/resume`, with no `export` line and no `/modpack` fallback.
+- A fifth AWS key (`p4`, `f1`) became `_5`, and a command that used it carried an `export` line with the value. `-p` auto mode refused it: "a hook changed this call's input after auto mode reviewed it". Interactive auto mode asked, the prompt showed the value, and a 5 s countdown would have blocked it. `/modpack` showed the receipt. Bodies and transcripts held the key 0 times.
+- `-p --permission-mode auto` (`p3`): a direct Write inside the project ran without asking and wrote the value. One outside the project was refused for the same no-verdict reason, with the name in the denial. `-p` default mode (`p2`): `result.permission_denials` held the value once.
+- A `-p` run killed (SIGKILL) during a long command after `cat creds.txt` (`n1`) kept no names, and the transcript showed `_1`. Its `--resume` (`n2`) read the same key as `_2`.
+- In a throwaway config, `! cat creds.txt` was masked. Switching Secret masking off in settings reloaded the module, and `! env` then printed `CCMP_AWS_ACCESS_KEY_1` with its value.
+
 What the pack does:
 - Each secret becomes `$CCMP_<LABEL>_<n>` (`$CCMP_<n>` with labels off): the lowest number that the conversation has not shown and no other value holds. Where a letter, digit or underscore follows, it writes `${NAME}`. In a script's template literal that form throws, which fails safe.
 - 66 names can be set: four per label, one per own key, and 32 without a label. A name past them is still minted, and a command that uses it gets an `export` line with the value, single-quoted, in front of it: a rewrite, with a receipt.
 - Bash runs as written. Its hook refuses a name that holds no value here, and outbound's `⟦SECRET:LABEL:REDACTED⟧`. Edit, Write and NotebookEdit get the values written into their content, never a path.
-- Each name's tag (HMAC of the value) and label go into `CCMP_NAMES`, stamped with the session id, never a value. After a reload the pack reads it back and takes each value from the environment only if its tag checks out. A new process, a child process (another session id) or a swapped-in conversation (`session.load`) starts without values, and the names its conversation shows are never minted again.
+- Each name's tag (HMAC of the value) and label are kept with the conversation in `$.state` (`lasts: "transcript"`), never a value (Wave 3, below). After a reload the pack reads them back and takes each value from the environment only if its tag checks out. A new process or a swapped-in conversation starts without values; a secret read again gets back its kept name. The names the conversation shows are never minted again.
 - A value once masked is masked wherever it shows, so `echo` of a bearer token comes back as its name.
 - Every `session.append` door is masked; an exhaustive switch makes a new door a compile error.
 
@@ -305,7 +324,12 @@ Runs: a2 `r1`–`r3`.
 What the pack does:
 - Compiles the module lazily, once per module life, never in `session.start`.
 - Caches PNGs by source hash.
-- Ships the fallback (D2's `.txt`, the nomnoml source) as the terminal default until a person confirms a picture in a terminal.
+- Hands the terminal the PNG as an `Image`, with D2's text drawing or the source as its alt (decided 2026-12-04). A terminal that cannot show pictures draws the alt.
+
+**Wave 3 checks.** Run w3-verify `i1`–`i3`: tmux without passthrough, 200 columns, Code Mode on and off.
+- An 18-shape D2 diagram drew in place as D2's text drawing, 174 columns wide, with no source beside it. Some labels printed over each other and over edges, such as "install hoocheck, privacy, secret start". d2 0.10.1's own text output holds them so.
+- A 21-shape diagram's text drawing was 313 columns wide, so its source showed instead, with no line saying why.
+- With `d2` off PATH, a `d2` fence showed its source and "d2 could not draw it: d2 is not on PATH…". A `nomnoml` fence showed its source, the alt.
 
 ### S13: d2
 
@@ -328,7 +352,7 @@ Runs: a2 `r1`–`r3`, with d2 0.10.1.
 
 **Other findings.**
 - The `.txt` render can exceed 80 columns.
-- **Not tested:** whether `validate` honors `--allow-local-files=false`.
+- `validate` honors `--allow-local-files=false`: it reports a refused import at the import's own line and column, and checks nothing past it (Wave 3, w3-check).
 
 ### S14b, S14c: `SendUserFile`
 
@@ -367,6 +391,8 @@ Three receipts were re-run by hand on 2.1.337 after the wave, all headless, so t
 
 | Check | Needed by | Why it has not run |
 |---|---|---|
-| S12 terminal display, S14a, S14b, S14c | Wave 3 | Needs a person looking at the terminal, and a desktop session |
+| S12: pictures in your terminal. In kitty, Ghostty or herdr, ask for a small `d2` diagram and a small `nomnoml` one. Look for a legible picture in place of each fence within about a second, no wider than the window, and no text drawing or source left beside it. Then ask for a diagram of about 20 nodes in a terminal that shows no pictures: its source shows, because its text drawing is wider than the window. Judge whether that reads well, and whether a text drawing whose labels print over each other reads well | Wave 3 | Needs a person at a terminal that shows pictures |
+| S14a: desktop and VS Code replies. Ask for one reply with a `d2`, a `nomnoml` and a `mermaid` fence. Look for each diagram drawn as a picture between the text, and an italic notice line where the Mermaid fence was. A broken `d2` fence shows as its source with a dim line naming the error. A D2 diagram that names an icon URL must load no image | Wave 3 | Needs a desktop session and a VS Code session |
+| S14b, S14c: `SendUserFile`. Ask Claude to send a `.mmd` file and a `.md` file holding a `mermaid` fence. Look for each refused with "Refused by Diagrams: … would show a Mermaid diagram". The same files sent with display `attach`, or from an exempt path, go through | Wave 3 | No session here offers the tool |
 | S6 | Wave 4 | Needs an OpenRouter key |
 | S2b, S2c, S2f; S2d under real tool deferral | Wave 5 | Needs provider keys |

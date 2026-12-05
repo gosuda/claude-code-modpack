@@ -3,7 +3,7 @@ import { expect, mock, test, type Engine, type Plugin } from 'claude-code/testin
 import { parse } from '../hooks/core/config'
 import { FEATURES } from '../hooks/core/features'
 import { gui } from '../hooks/core/gui'
-import { hiddenTools, install, type FeatureModules } from '../hooks/core/install'
+import { hiddenTools, install, ownKeys, type FeatureContext, type FeatureModules } from '../hooks/core/install'
 import { Outbound } from '../hooks/core/outbound'
 import { Receipts } from '../hooks/core/receipts'
 import { startOne } from '../hooks/core/start'
@@ -16,9 +16,11 @@ const run = ($: Engine, command: string) =>
 const set = ($: Engine, key: string, value: string | number | boolean) =>
   $.config.set({ key, value, previous: value, provider: { plugin: 'engine', tier: 'core' }, origin: { kind: 'composer' } })
 
-test('install: an off feature registers nothing, an on one its hook and the load gate, and a throw leaves a receipt while the rest install', async ($, on) => {
+const context = (): FeatureContext => ({ outbound: new Outbound({}), ownKeys: [] })
+
+test('install: an off feature registers nothing, an on one its hook and the load context, and a throw leaves a receipt while the rest install', async ($, on) => {
   const receipts = new Receipts()
-  const outbound = new Outbound({})
+  const ctx = context()
   const { config } = parse({ stop_gate: true, secret_masking: true, loop_guard: true })
   const modules: FeatureModules = {
     secret_masking: {
@@ -29,8 +31,8 @@ test('install: an off feature registers nothing, an on one its hook and the load
     },
     loop_guard: {
       tools: ['fake_loop'],
-      install: (settings, fellBack, gate) => {
-        if (gate !== outbound) throw new Error('not the load gate')
+      install: (settings, fellBack, given) => {
+        if (given !== ctx) throw new Error('not the load context')
         on('command.run', { command: 'fake-loop-guard' }, () => ({ text: 'loop guard fake, limit ' + settings.limit }))
         fellBack('fake fallback')
       },
@@ -42,7 +44,7 @@ test('install: an off feature registers nothing, an on one its hook and the load
       },
     },
   }
-  install(config, modules, receipts, outbound)
+  install(config, modules, receipts, ctx)
   on('command.run', ($$, e) => ({ text: 'unhooked ' + e.command }))
 
   expect((await run($, 'fake-loop-guard')).text).toBe('loop guard fake, limit 4')
@@ -53,12 +55,30 @@ test('install: an off feature registers nothing, an on one its hook and the load
   expect([...hiddenTools(config, modules, receipts)].sort()).toEqual(['fake_draw', 'fake_mask'])
 })
 
+test("ownKeys reads each key field that holds a value, trimmed and longest first, a refused one included, as the outbound gate reads them", () => {
+  const options = {
+    typesafe_key: '  short-key-1234\n',
+    openrouter_key: MARKER + ' has spaces',
+    minimax_key: '',
+    moonshot_key: '   ',
+    zai_key: 42,
+    stop_gate: true,
+  }
+  const keys = ownKeys(options)
+  expect(keys).toEqual([
+    { label: 'OPENROUTER_KEY', value: MARKER + ' has spaces' },
+    { label: 'TYPESAFE_KEY', value: 'short-key-1234' },
+  ])
+  const gate = new Outbound(options)
+  expect(gate.redact(keys.map(({ value }) => value).join(' | '))).toBe('⟦SECRET:OPENROUTER_KEY:REDACTED⟧ | ⟦SECRET:TYPESAFE_KEY:REDACTED⟧')
+})
+
 test('features install in table order, so Secret masking installs last and its unmask runs innermost', () => {
   const order: string[] = []
   const modules: FeatureModules = Object.fromEntries(FEATURES.map(({ id }) => [id, { tools: [], install: () => order.push(id) }]))
   const { config, issues } = parse(Object.fromEntries(FEATURES.map(({ id }) => [id, true])))
   expect(issues).toEqual([])
-  install(config, modules, new Receipts(), new Outbound({}))
+  install(config, modules, new Receipts(), context())
   expect(order).toEqual(FEATURES.map(({ id }) => id))
   expect(order[order.length - 1]).toBe('secret_masking')
 })
@@ -129,7 +149,7 @@ test('the tool list hides the tools of a feature that is off or failed, read eac
     diagrams: { tools: ['fake_draw'], install: () => {} },
     ask_model: { tools: ['fake_ask'], install: () => {} },
   }
-  install(parsed.config, modules, receipts, new Outbound({}))
+  install(parsed.config, modules, receipts, context())
   gui(on, {}, parsed, modules, receipts)
   const names = ['mcp__cc-modpack__fake_loop', 'mcp__cc-modpack__fake_draw', 'mcp__cc-modpack__fake_ask', 'Bash']
   on('tool.list', {}, () => ({ value: names.map((name) => ({ name, description: name, mcp: name !== 'Bash' })) }))
@@ -142,10 +162,11 @@ test('the tool list hides the tools of a feature that is off or failed, read eac
   expect(await listed()).toEqual(['mcp__cc-modpack__fake_loop', 'Bash'])
 })
 
-test('with no feature declaring a tool, session start leaves the tool list alone', async ($, on) => {
+// Diagram check declares check_diagram, so the pack always declares a tool and session start always asks for the list again.
+test('session start refreshes the /config rows, then the tool list, since a feature declares a tool', async ($, on) => {
   const raised = sessionFloor(on)
   await startSession($)
-  expect(raised.invalidated).toEqual(['config.describe'])
+  expect(raised.invalidated).toEqual(['config.describe', 'tool.list'])
 })
 
 test('session start toasts the count of option problems, at each load', { options: { judge_base_url: 'http://bad.example', loop_guard_limit: 0 } }, async ($, on) => {

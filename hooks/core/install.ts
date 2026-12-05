@@ -1,15 +1,51 @@
+import * as v from '../vendor/valibot/index.mjs'
 import type { FeatureConfig, ModpackConfig, Settings } from './config'
-import { FEATURES, type FeatureId } from './features'
+import { FEATURES, SECRET_KEYS, type FeatureId } from './features'
 import type { Outbound } from './outbound'
 import type { Receipts } from './receipts'
 
 /** A switched-on feature's settings, as its module receives them. */
 export type Enabled<K extends FeatureId> = { readonly enabled: true } & Settings[K]
 
+/** One of the pack's key fields that holds a value: the field's name in capitals, and the value, trimmed. */
+export type OwnKey = { readonly label: string; readonly value: string }
+
+/**
+ * What every feature's install gets beside its settings: one per load, made
+ * in register.ts. A field only some features need is optional, set only while
+ * one of them is on; such a feature checks it before its first `on` call.
+ * A new field is one line here and one in register.ts.
+ */
+export type FeatureContext = {
+  /**
+   * This load's one gate for text that leaves the machine. Pass each such
+   * text through `outbound.redact` when it is sent, never at install: Secret
+   * masking installs last and hands the gate its masker then.
+   */
+  readonly outbound: Outbound
+  /** The pack's own keys, longest first (ownKeys). Secret masking masks them by value. */
+  readonly ownKeys: readonly OwnKey[]
+}
+
+const OwnKeyValue = v.pipe(v.string(), v.trim(), v.nonEmpty())
+
+/**
+ * The pack's key fields that hold a value, longest first, so a key that holds
+ * another is found whole. Read from the raw options as the outbound gate
+ * reads them: a value parse refused still counts.
+ */
+export function ownKeys(options: Readonly<Record<string, unknown>>): readonly OwnKey[] {
+  const keys: OwnKey[] = []
+  for (const key of SECRET_KEYS) {
+    const parsed = v.safeParse(OwnKeyValue, options[key])
+    if (parsed.success) keys.push({ label: key.toUpperCase(), value: parsed.output })
+  }
+  return keys.sort((a, b) => b.value.length - a.value.length)
+}
+
 /**
  * One feature, as register.ts wires it:
- * `{ tools, install: (settings, fellBack, outbound) => { installX(on, settings, fellBack, outbound) } }`,
- * leaving out the arguments installX does not take.
+ * `{ tools, install: (settings, fellBack, ctx) => { installX(on, settings, fellBack, ctx) } }`.
  * claude plugin validate takes `on` and `$` only as arguments to a function
  * named at the top of a file, and refuses any use of such a call's value. So
  * `installX` gets `on` there and returns nothing, and session-start work
@@ -22,12 +58,8 @@ export type FeatureModule<K extends FeatureId> = {
    * Registers the feature's hooks. Do every step that can throw before the
    * first `on` call: a throw stops the feature, but a hook registered before
    * it stays live. `fellBack` leaves a receipt that /modpack shows.
-   *
-   * `outbound` is this load's one gate for text that leaves the machine.
-   * Pass each such text through `outbound.redact` when it is sent, never at
-   * install: Secret masking installs last and hands the gate its masker then.
    */
-  readonly install: (settings: Enabled<K>, fellBack: (note: string) => void, outbound: Outbound) => void
+  readonly install: (settings: Enabled<K>, fellBack: (note: string) => void, ctx: FeatureContext) => void
 }
 
 export type FeatureModules = { readonly [K in FeatureId]?: FeatureModule<K> }
@@ -37,8 +69,8 @@ export type FeatureModules = { readonly [K in FeatureId]?: FeatureModule<K> }
  * its own try, so a throw stops only that feature and leaves a receipt. A
  * switched-on feature with no module is receipted as not built yet.
  */
-export function install(config: ModpackConfig, modules: FeatureModules, receipts: Receipts, outbound: Outbound): void {
-  for (const { id } of FEATURES) installOne(id, config, modules, receipts, outbound)
+export function install(config: ModpackConfig, modules: FeatureModules, receipts: Receipts, ctx: FeatureContext): void {
+  for (const { id } of FEATURES) installOne(id, config, modules, receipts, ctx)
 }
 
 /**
@@ -55,7 +87,7 @@ export function hiddenTools(config: ModpackConfig, modules: FeatureModules, rece
   return hidden
 }
 
-function installOne<K extends FeatureId>(id: K, config: ModpackConfig, modules: FeatureModules, receipts: Receipts, outbound: Outbound): void {
+function installOne<K extends FeatureId>(id: K, config: ModpackConfig, modules: FeatureModules, receipts: Receipts, ctx: FeatureContext): void {
   const feature: FeatureConfig<K> = config[id]
   const module: FeatureModule<K> | undefined = modules[id]
   if (!feature.enabled) return
@@ -64,7 +96,7 @@ function installOne<K extends FeatureId>(id: K, config: ModpackConfig, modules: 
     return
   }
   try {
-    module.install(feature, (note) => receipts.fellBack(id, note), outbound)
+    module.install(feature, (note) => receipts.fellBack(id, note), ctx)
   } catch (error) {
     receipts.failed(id, error)
   }

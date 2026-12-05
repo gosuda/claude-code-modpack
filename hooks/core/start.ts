@@ -3,6 +3,7 @@ import type { FeatureConfig, ModpackConfig } from './config'
 import type { FeatureId } from './features'
 import type { Enabled } from './install'
 import { oneLine, type Receipts } from './receipts'
+import { startDiagramCheck } from '../features/diagram-check'
 import { startPrivacy } from '../features/privacy'
 import { startSecretMasking } from '../features/secret-masking'
 
@@ -22,6 +23,7 @@ import { startSecretMasking } from '../features/secret-masking'
 export async function startFeatures($: EngineInterface, config: ModpackConfig, receipts: Receipts): Promise<void> {
   await Promise.all([
     // Each feature with start work adds its line here.
+    startOne(config, receipts, 'diagram_check', (settings, fellBack) => startDiagramCheck($, fellBack)),
     startOne(config, receipts, 'privacy', (settings, fellBack, note) => startPrivacy($, settings, fellBack, note)),
     startOne(config, receipts, 'secret_masking', () => startSecretMasking($)),
   ])

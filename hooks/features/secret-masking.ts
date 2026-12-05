@@ -1,7 +1,6 @@
-import type { EngineInterface, On, PluginOptions, PromptComposeSection } from 'claude-code'
+import type { EngineInterface, On, PromptComposeSection } from 'claude-code'
 import { PLUGIN } from '../core/features'
-import type { Enabled } from '../core/install'
-import type { Outbound } from '../core/outbound'
+import type { Enabled, FeatureContext } from '../core/install'
 import { oneLine } from '../core/receipts'
 import {
   FILE_TOOLS,
@@ -11,11 +10,11 @@ import {
   holdsPlaceholder,
   keyFromStore,
   keyRecord,
+  keptNames,
   maskBlocks,
   masksDoor,
-  namesFromRecord,
+  namesFromKept,
   namesIn,
-  namesRecord,
   newKey,
   recordHoldsSecret,
   references,
@@ -30,6 +29,8 @@ import {
 } from './secret-masking.lib'
 
 const STORE_KEY = 'secret-masking-key'
+// validate lists every $.state key a module spells, so the reference is literals.
+const NAMES = { plugin: 'cc-modpack', key: 'secret-names' } as const
 const NOT_CHECKED = 'Secret masking could not check the secret names in this call, so it did not run.'
 // A marked call whose result row never comes (one cut short, say) is never taken back, so the marks are capped.
 const MAX_CUT = 256
@@ -38,23 +39,27 @@ const SECTION: PromptComposeSection = {
   text: [
     'Secret masking is on. A name of the form $CCMP_<KIND>_<n> or $CCMP_<n> stands for a secret that the ' + PLUGIN + ' plugin hid from you. An environment variable of that name holds the value.',
     '- In a shell command, use the name as a variable: unquoted or in double quotes, never in single quotes.',
-    '- In file content, write the name as it is. The plugin writes the value into the file.',
+    '- In file content, write the name as it is. The plugin writes the value into the file, so a file can never hold the name itself.',
     "- If a call is refused because a name holds no secret, read the secret's source again to get a name that works.",
   ].join('\n'),
   scope: 'session',
 }
 
-/** One load's masking: the masker once it is open, the open in flight, the saves in order, and the calls whose stored record must be cut. */
+/**
+ * One load's masking: the masker once it is open, the open in flight, the
+ * saves in order, the calls whose stored record must be cut, and the names of
+ * maskers a conversation swap dropped, whose values leave the environment
+ * unless the next masker holds them.
+ */
 type Load = {
   readonly found: readonly Detector[]
   readonly settings: Enabled<'secret_masking'>
   readonly fellBack: (note: string) => void
   readonly cut: Set<string>
+  readonly leaving: Set<string>
   masker: Masker | null
   opening: Promise<Masker> | null
   saving: Promise<void>
-  // The session id the masker's conversation had when it opened, for CCMP_NAMES.
-  session: string
 }
 
 // This load's state, for startSecretMasking. A reload runs a fresh module.
@@ -66,24 +71,18 @@ let current: Load | null = null
  * the shell expands the names; Edit, Write and NotebookEdit get the values
  * written into their content, innermost. It installs last of all the features
  * (docs/spikes.md S10), so no other feature's tool.call hook sees a value put
- * back. `options` gives the pack's own keys by value.
+ * back. `ctx.ownKeys` gives the pack's own keys by value.
  */
-export function installSecretMasking(
-  on: On,
-  settings: Enabled<'secret_masking'>,
-  fellBack: (note: string) => void,
-  outbound: Outbound,
-  options: PluginOptions,
-): void {
+export function installSecretMasking(on: On, settings: Enabled<'secret_masking'>, fellBack: (note: string) => void, ctx: FeatureContext): void {
   const load: Load = {
-    found: detectors(options, settings.extraPatterns),
+    found: detectors(ctx.ownKeys, settings.extraPatterns),
     settings,
     fellBack,
     cut: new Set(),
+    leaving: new Set(),
     masker: null,
     opening: null,
     saving: Promise.resolve(),
-    session: '',
   }
 
   on('session.append', async ($, e, next) => {
@@ -108,17 +107,17 @@ export function installSecretMasking(
   })
 
   // A conversation swapped in (a resume, a clear, a branch, a rewind) gets a
-  // masker of its own, so a name it shows never stands for another value.
-  // Each value the new masker does not hold leaves the environment, where it
-  // would no longer be masked by value.
+  // masker of its own, from the names kept with it. Those come back while
+  // this hook runs, and every $.state read of one dispatch sees one moment,
+  // so the masker opens at its next use, in a later dispatch (docs/spikes.md S8).
   on('session.load', async ($, e, next) => {
+    // Saves under way land in the conversation whose names they hold.
+    await load.saving
     const loaded = await next(e)
     if (loaded.skip !== undefined) return loaded
-    const before = load.masker
+    for (const { name } of load.masker?.bindings() ?? []) load.leaving.add(name)
     load.masker = null
     load.opening = null
-    const after = await readyMasker($, load)
-    for (const { name } of before?.bindings() ?? []) if (after.valueOf(name) === null) await setName($, name, undefined).catch(() => undefined)
     return loaded
   }).catch(($, e, next) => next(e))
 
@@ -185,7 +184,7 @@ export function installSecretMasking(
   })
 
   // Last: a throw above leaves the gate without a masker that would never open.
-  outbound.maskWith((text) => {
+  ctx.outbound.maskWith((text) => {
     if (load.masker === null) throw new Error('secret masking has not read its key yet')
     return load.masker.mask(text)
   })
@@ -200,45 +199,54 @@ export async function startSecretMasking($: EngineInterface): Promise<void> {
 
 async function readyMasker($: EngineInterface, load: Load): Promise<Masker> {
   if (load.masker !== null) return load.masker
-  load.opening ??= openMasker($, load).then((masker) => {
-    load.masker = masker
+  if (load.opening !== null) return load.opening
+  // An open that a swap overtook serves only the hooks already waiting on it.
+  const opening: Promise<Masker> = openMasker($, load).then((masker) => {
+    if (load.opening === opening) load.masker = masker
     return masker
   })
-  return load.opening
+  load.opening = opening
+  return opening
 }
 
 /**
- * A masker for the conversation: the key, the bindings this process saved for
- * it (a reload keeps the process environment, so each name whose variable
- * holds the value its tag names gets that value back), and every name the
- * conversation shows, which is never minted again. A new process (--resume)
- * saved none, so the names a resumed conversation shows hold no secret until
- * the secret is read again, under a new name.
+ * A masker for the conversation: the key, the bindings kept with the
+ * conversation (a reload keeps the process environment, so each name whose
+ * variable holds the value its tag names gets that value back; a new process
+ * holds none, until the secret is read again under the same name), and every
+ * name the conversation shows, which is never minted again. The kept names
+ * join the transcript once per turn, at its end, so a process killed mid-turn
+ * leaves names shown that no binding holds: the conversation is read for them.
+ * Each name a swap dropped leaves the environment unless this masker holds it.
  */
 async function openMasker($: EngineInterface, load: Load): Promise<Masker> {
-  const [key, shown, { session, bound }] = await Promise.all([readKey($, load.fellBack), shownNames($, load.fellBack), savedNames($, load.fellBack)])
+  const leaving = [...load.leaving]
+  load.leaving.clear()
+  const [key, shown, bound] = await Promise.all([readKey($, load.fellBack), shownNames($, load.fellBack), boundNames($, load.fellBack)])
   const masker = new Masker(key, load.found, load.settings, bound, shown)
   const values = await Promise.all(bound.map(({ name }) => getName($, name).catch(() => undefined)))
   bound.forEach(({ name }, index) => {
     const value = values[index]
     if (value !== undefined) masker.fill(name, value)
   })
-  load.session = session
+  for (const name of leaving) if (masker.valueOf(name) === null) await setName($, name, undefined).catch(() => undefined)
   return masker
 }
 
-/** The conversation's session id, and the bindings this process saved for it in CCMP_NAMES. */
-async function savedNames($: EngineInterface, fellBack: (note: string) => void): Promise<{ readonly session: string; readonly bound: readonly Binding[] }> {
+/** The bindings kept with the conversation; none, with a receipt, when they cannot be read. */
+async function boundNames($: EngineInterface, fellBack: (note: string) => void): Promise<readonly Binding[]> {
+  const lost = ', so names from before this load hold no secret, and a secret read again gets a new name'
+  let kept: unknown
   try {
-    const [session, record] = await Promise.all([$.session.id(), $.env.get('CCMP_NAMES')])
-    const bound = namesFromRecord(record, session)
-    if (bound !== null) return { session, bound }
-    fellBack('CCMP_NAMES holds a form this version cannot read, so names from before this load hold no secret until it is read again')
-    return { session, bound: [] }
+    kept = (await $.state.get(NAMES)).value
   } catch (error) {
-    fellBack('the saved secret names could not be read, so names from before this load hold no secret until it is read again: ' + oneLine(error))
-    return { session: '', bound: [] }
+    fellBack('the secret names kept with the conversation could not be read' + lost + ': ' + oneLine(error))
+    return []
   }
+  const bound = namesFromKept(kept)
+  if (bound !== null) return bound
+  fellBack('the secret names kept with the conversation have a form this version cannot read' + lost)
+  return []
 }
 
 /** The names the conversation shows, read off its newest 4096 messages. */
@@ -252,18 +260,23 @@ async function shownNames($: EngineInterface, fellBack: (note: string) => void):
 }
 
 /**
- * Sets each name masking minted or filled since the last save, then saves
- * every binding in CCMP_NAMES. Saves run one after another. A name
+ * Sets each name masking minted or filled since the last save, then keeps
+ * every binding with the conversation. Saves run one after another. A name
  * that cannot be set is left to the Bash hook, which sets it again or falls
- * back, with a receipt.
+ * back, with a receipt. A masker a swap dropped keeps nothing: its names
+ * belong to the conversation that left.
  */
 async function save($: EngineInterface, load: Load, masker: Masker): Promise<void> {
   const unsaved = masker.takeUnsaved()
   if (unsaved.length === 0) return load.saving
   load.saving = load.saving.then(async () => {
     await Promise.all(unsaved.map(([name, value]) => setName($, name, value).catch(() => undefined)))
-    const saved = await $.env.set('CCMP_NAMES', namesRecord(load.session, masker.bindings())).catch((error: unknown) => ({ deny: oneLine(error) }))
-    if (saved.deny !== undefined) load.fellBack('CCMP_NAMES could not be set (' + saved.deny + '), so after a reload the names hold no secret until it is read again')
+    if (load.masker !== masker) return
+    try {
+      await $.state.set(NAMES, keptNames(masker.bindings()), { lasts: 'transcript' })
+    } catch (error) {
+      load.fellBack('the secret names could not be kept with the conversation (' + oneLine(error) + '), so after a resume a secret read again gets a new name')
+    }
   })
   return load.saving
 }
