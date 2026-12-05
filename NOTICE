@@ -204,6 +204,8 @@ reimplemented from those documents, and no dalgona code is copied:
   of the outbound gate, in hooks/core/outbound.ts: docs/dal/spec/secrets.md.
 - Turn watchdog, in hooks/features/turn-watchdog.lib.ts:
   docs/dal/spec/advisor.md.
+dalgona's author approved publishing this reimplemented behaviour in this
+repository on 2026-12-05.
 
 The crates compiled into resvg-wasm
 

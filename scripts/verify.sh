@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the pack: vendored files, manifest, manifest-vs-code drift, types, tests, refused constructs.
-# Needs claude, bun and, when .claude-plugin/types/ is missing, tmux.
+# Needs claude, bun, sha256sum, GNU grep (-P) and, when .claude-plugin/types/ is missing, tmux.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
