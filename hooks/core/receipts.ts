@@ -2,14 +2,15 @@ import type { FeatureId } from './features'
 
 /**
  * How a switched-on feature stands in this load of the module. A load starts
- * every feature as running with no fallback; a reload starts afresh.
+ * every feature as running with no note and no fallback; a reload starts afresh.
+ * `note` is the feature's own line for its /modpack row.
  */
 export type Standing =
-  | { readonly kind: 'running'; readonly fallbacks: readonly string[]; readonly dropped: number }
+  | { readonly kind: 'running'; readonly note: string | null; readonly fallbacks: readonly string[]; readonly dropped: number }
   | { readonly kind: 'not-built' }
   | { readonly kind: 'failed'; readonly reason: string }
 
-const RUNNING: Standing = { kind: 'running', fallbacks: [], dropped: 0 }
+const RUNNING: Standing = { kind: 'running', note: null, fallbacks: [], dropped: 0 }
 const MAX_FALLBACKS = 8
 const MAX_LENGTH = 200
 
@@ -19,7 +20,7 @@ export function oneLine(value: unknown): string {
   return text.length > MAX_LENGTH ? text.slice(0, MAX_LENGTH - 1) + '…' : text
 }
 
-/** What each feature fell back on, read by /modpack. */
+/** How each feature stands, its note and what it fell back on, read by /modpack. */
 export class Receipts {
   readonly #standing = new Map<FeatureId, Standing>()
 
@@ -29,6 +30,12 @@ export class Receipts {
 
   failed(id: FeatureId, error: unknown): void {
     this.#standing.set(id, { kind: 'failed', reason: oneLine(error) })
+  }
+
+  /** Sets a running feature's line in /modpack, after "on:"; a later note replaces it. */
+  note(id: FeatureId, text: string): void {
+    const standing = this.standing(id)
+    if (standing.kind === 'running') this.#standing.set(id, { ...standing, note: oneLine(text) })
   }
 
   /** Keeps the first eight distinct notes and counts each later call, since a fallback can fire on every call. */

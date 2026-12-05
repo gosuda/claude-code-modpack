@@ -1,7 +1,8 @@
-import type { ApiContentBlock, ToolCallInput } from 'claude-code'
+import type { ApiContentBlock, SessionAppendDoor, ToolCallInput } from 'claude-code'
 import * as v from '../vendor/valibot/index.mjs'
-import { RE2JS } from '../vendor/re2js/index.js'
+import type { RE2JS } from '../vendor/re2js/index.js'
 import { SECRET_KEYS } from '../core/features'
+import { FORMATS, spans as formatSpans, type Span } from '../core/outbound'
 
 // The tag and its retry on a tag another value holds are ported from omp2
 // crates/secrets/src/placeholder.rs (MIT, Stencil Labs; see NOTICE). Its $$…$$
@@ -84,47 +85,57 @@ export function tagOf(key: Uint8Array, value: string): string {
   return tag
 }
 
-// A placeholder reads ⟦SECRET:LABEL:TAG⟧, or ⟦SECRET:TAG⟧ with labels off: the
-// brackets are U+27E6 and U+27E7, and no character in it means anything to a
-// shell. The outbound gate's ⟦SECRET:LABEL:REDACTED⟧ has the same grammar and
-// stands for no value.
-const PLACEHOLDER = '⟦SECRET:(?:[A-Z0-9_]{1,32}:)?(?:[A-Z0-9]{12}|REDACTED)⟧'
-const TAG_AT_END = /([A-Z0-9]{12}|REDACTED)⟧$/
 
-export function placeholder(label: string | null, tag: string): string {
-  return label === null ? '⟦SECRET:' + tag + '⟧' : '⟦SECRET:' + label + ':' + tag + '⟧'
-}
+// A secret becomes the name of an environment variable that holds it:
+// $CCMP_<LABEL>_<n>, or $CCMP_<n> with labels off. $.env.set takes only a
+// literal name (docs/spikes.md S8), so a name cannot carry the tag: n is the
+// lowest number free for that label, and the tag binds the name to its value.
+// The name matches ^CCMP_[A-Z0-9_]+$ and holds no brace, backtick or quote, so
+// a shell expands it and a script's template literal keeps it as written.
+// Where a letter, digit or underscore follows, the masker writes ${NAME}: a
+// shell then ends the name there, and a template literal throws, failing safe.
 
-/** Whether the text holds anything of the placeholder grammar, known here or not. */
-export function holdsPlaceholder(text: string): boolean {
-  return new RegExp(PLACEHOLDER).test(text)
-}
+/** How many names of each label the pack can set; secret-masking.ts spells each one. */
+const NAMES_PER_LABEL = 4
+const NAMES_UNLABELLED = 32
+/** The label of every extra pattern's secrets. */
+export const PATTERN_LABEL = 'PATTERN'
 
-// The outbound gate's key and token formats, copied from hooks/core/outbound.ts,
-// which does not export them. A test holds the two copies to the same output.
-const LEFT = String.raw`(?:^|[^A-Za-z0-9_]|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2})`
-const LINE = String.raw`[A-Za-z0-9+/=]+(?:\r?\n|(?:\\r)?\\n)`
-const BEGIN = String.raw`-----BEGIN[ A-Z0-9]*PRIVATE KEY(?: BLOCK)?-----`
-const END = String.raw`-----END[ A-Z0-9]*PRIVATE KEY(?: BLOCK)?-----`
-const FORMATS: readonly (readonly [label: string, source: string])[] = [
-  ['PRIVATE_KEY', `${BEGIN}(?:[\\s\\S]*?${END}|[\\s\\S]*)|(?:${LINE})*[A-Za-z0-9+/=]*${END}`],
-  ['BEARER_TOKEN', `(?i)${LEFT}bearer(?:[ \\t]|%20)+([A-Za-z0-9._~+/-]{16,}=*)`],
-  ['ANTHROPIC_KEY', `${LEFT}(sk-ant-[A-Za-z0-9_-]{20,})`],
-  ['API_KEY', `${LEFT}(sk-[A-Za-z0-9_-]{20,})`],
-  ['GITHUB_TOKEN', 'gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}'],
-  ['AWS_ACCESS_KEY', '(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}'],
+const numbered = (prefix: string, count: number): readonly string[] => Array.from({ length: count }, (_, index) => prefix + (index + 1))
+
+/** Every name the pack can set as a variable: one per own key, four per other label, and 32 without a label. */
+export const SETTABLE_NAMES: readonly string[] = [
+  ...SECRET_KEYS.map((key) => 'CCMP_' + key.toUpperCase() + '_1'),
+  ...[...FORMATS.map((format) => format.label), PATTERN_LABEL].flatMap((label) => numbered('CCMP_' + label + '_', NAMES_PER_LABEL)),
+  ...numbered('CCMP_', NAMES_UNLABELLED),
 ]
 
-/** One way to find secrets, with the label its placeholders carry. */
+const NAME_CHAR = /[A-Za-z0-9_]/
+// A name as the masker writes it, and outbound's redaction or Wave 2's
+// placeholder, which stand for no value. Detection never looks inside either.
+const PLACEHOLDER = String.raw`\$\{(CCMP_[A-Za-z0-9_]*)\}|\$(CCMP_[A-Za-z0-9_]*)`
+const TOKEN = '⟦SECRET:(?:[A-Z0-9_]{1,32}:)?(?:[A-Z0-9]{12}|REDACTED)⟧'
+// A variable reference a shell expands: $NAME, ${NAME}, ${NAME:-…}, ${#NAME}.
+const REFERENCE = String.raw`\$\{?[#!]?(CCMP_[A-Za-z0-9_]*)`
+
+/** Whether the text holds a name of the masker's form or a token that stands for no value. */
+export function holdsPlaceholder(text: string): boolean {
+  return new RegExp(PLACEHOLDER + '|' + TOKEN).test(text)
+}
+
+/** The CCMP_ variables a shell command reads, and the tokens in it that stand for no value, each once. */
+export function references(command: string): { readonly names: readonly string[]; readonly tokens: readonly string[] } {
+  const names = new Set<string>()
+  for (const found of command.matchAll(new RegExp(REFERENCE, 'g'))) names.add(found[1] ?? '')
+  const tokens = new Set<string>()
+  for (const found of command.matchAll(new RegExp(TOKEN, 'g'))) tokens.add(found[0])
+  return { names: [...names], tokens: [...tokens] }
+}
+
+/** One way to find secrets, with the label its names carry. */
 export type Detector =
   | { readonly kind: 'literal'; readonly label: string; readonly value: string }
   | { readonly kind: 'pattern'; readonly label: string; readonly pattern: RE2JS; readonly group: 0 | 1 }
-
-// A format with a group masks the group and keeps the text before it, as the gate does.
-const FORMAT_DETECTORS: readonly Detector[] = FORMATS.map(([label, source]) => {
-  const pattern = RE2JS.compile(source)
-  return { kind: 'pattern', label, pattern, group: pattern.groupCount() > 0 ? 1 : 0 }
-})
 
 const OwnKey = v.pipe(v.string(), v.trim(), v.nonEmpty())
 
@@ -142,32 +153,24 @@ export function detectors(options: Readonly<Record<string, unknown>>, extraPatte
   own.sort((a, b) => b.value.length - a.value.length)
   return [
     ...own.map((key): Detector => ({ kind: 'literal', ...key })),
-    ...FORMAT_DETECTORS,
-    ...extraPatterns.map((pattern, index): Detector => ({ kind: 'pattern', label: 'PATTERN_' + (index + 1), pattern, group: 0 })),
+    ...FORMATS.map((format): Detector => ({ kind: 'pattern', ...format })),
+    ...extraPatterns.map((pattern): Detector => ({ kind: 'pattern', label: PATTERN_LABEL, pattern, group: 0 })),
   ]
 }
 
-type Span = readonly [start: number, end: number]
+function literalSpans(text: string, value: string): readonly Span[] {
+  const found: Span[] = []
+  if (value === '') return found
+  for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + value.length)) found.push([at, at + value.length])
+  return found
+}
 
 function spans(text: string, detector: Detector): readonly Span[] {
-  const found: Span[] = []
   switch (detector.kind) {
-    case 'literal': {
-      const { value } = detector
-      for (let at = text.indexOf(value); at >= 0; at = text.indexOf(value, at + value.length)) found.push([at, at + value.length])
-      return found
-    }
-    case 'pattern': {
-      // test() runs re2js's fast matcher; the search with groups below is slow.
-      if (!detector.pattern.test(text)) return found
-      const matcher = detector.pattern.matcher(text)
-      while (matcher.find()) {
-        const start = matcher.start(detector.group)
-        const end = matcher.end(detector.group)
-        if (start >= 0 && end > start) found.push([start, end])
-      }
-      return found
-    }
+    case 'literal':
+      return literalSpans(text, detector.value)
+    case 'pattern':
+      return formatSpans(text, detector.pattern, detector.group)
     default: {
       const unknown: never = detector
       return unknown
@@ -175,12 +178,11 @@ function spans(text: string, detector: Detector): readonly Span[] {
   }
 }
 
-/** The text cut into runs, each a placeholder or the plain text between two. */
+/** The text cut into runs, each a placeholder or token, or the plain text between two. */
 function runs(text: string): readonly (readonly [isPlaceholder: boolean, text: string])[] {
   const found: (readonly [boolean, string])[] = []
   let at = 0
-  const scanner = new RegExp(PLACEHOLDER, 'g')
-  for (let match = scanner.exec(text); match !== null; match = scanner.exec(text)) {
+  for (const match of text.matchAll(new RegExp(PLACEHOLDER + '|' + TOKEN, 'g'))) {
     found.push([false, text.slice(at, match.index)], [true, match[0]])
     at = match.index + match[0].length
   }
@@ -188,120 +190,208 @@ function runs(text: string): readonly (readonly [isPlaceholder: boolean, text: s
   return found
 }
 
-/**
- * Whether masking would change the text: a detector finds a value of at least
- * minLength characters outside every placeholder. One pass is enough, since a
- * later pass finds more only after this one found something.
- */
-export function findsSecret(text: string, found: readonly Detector[], minLength: number): boolean {
-  return runs(text).some(
-    ([isPlaceholder, part]) =>
-      !isPlaceholder && found.some((detector) => spans(part, detector).some(([start, end]) => [...part.slice(start, end)].length >= minLength)),
-  )
-}
+/** A name, the HMAC tag of the value it stands for, and the label of the detector that first found it. */
+export type Binding = { readonly name: string; readonly tag: string; readonly label: string }
 
-/** Whether any text in a tool's structured record holds a secret. */
-export function recordHoldsSecret(record: unknown, found: readonly Detector[], minLength: number): boolean {
-  if (typeof record === 'string') return findsSecret(record, found, minLength)
-  if (Array.isArray(record)) return record.some((item) => recordHoldsSecret(item, found, minLength))
-  if (typeof record === 'object' && record !== null) return Object.values(record).some((item) => recordHoldsSecret(item, found, minLength))
-  return false
-}
+type Entry = Binding & { value: string | null }
 
-/** Restored text, and the placeholders left in it. */
+/** Restored text, and the names and tokens left in it that stand for no value here. */
 export type Restored = { readonly text: string; readonly missing: readonly string[] }
 
 /**
- * Masks secrets as placeholders and puts their values back. The values it
- * masked live in this object alone, for one load of the module: nothing is
- * written down, so a restart or a reload forgets them.
+ * Masks secrets as names and puts their values back, for one conversation.
+ * Values live in this object and in the process environment, never on disk.
+ * A load starts from bindings (name, tag, label: no value) that this process
+ * saved for the conversation, each without a value until fill or mask gives
+ * it the value its tag names, and from the names the conversation shows,
+ * which are never minted again. So a name never stands for a second value.
  */
 export class Masker {
   readonly #key: Uint8Array
   readonly #detectors: readonly Detector[]
   readonly #minLength: number
   readonly #showLabels: boolean
-  readonly #valueByTag = new Map<string, string>()
-  readonly #tagByValue = new Map<string, string>()
+  readonly #byName = new Map<string, Entry>()
+  readonly #byTag = new Map<string, Entry>()
+  readonly #byValue = new Map<string, Entry>()
+  // Names the conversation shows with no binding here: never minted again.
+  readonly #reserved: ReadonlySet<string>
+  // Names minted or given a value by masking since takeUnsaved, with the value.
+  readonly #unsaved = new Map<string, string>()
 
-  constructor(key: Uint8Array, found: readonly Detector[], settings: { readonly minLength: number; readonly showLabels: boolean }) {
+  constructor(
+    key: Uint8Array,
+    found: readonly Detector[],
+    settings: { readonly minLength: number; readonly showLabels: boolean },
+    bound: readonly Binding[] = [],
+    reserved: Iterable<string> = [],
+  ) {
     this.#key = key
     this.#detectors = found
     this.#minLength = settings.minLength
     this.#showLabels = settings.showLabels
+    this.#reserved = new Set(reserved)
+    for (const binding of bound) {
+      if (this.#byName.has(binding.name) || this.#byTag.has(binding.tag)) continue
+      const entry: Entry = { ...binding, value: null }
+      this.#byName.set(entry.name, entry)
+      this.#byTag.set(entry.tag, entry)
+    }
   }
 
   /**
-   * The text with each secret replaced by its placeholder. Placeholders stay
-   * whole: detectors see only the text between them. The detectors run in
-   * order and again until nothing changes, because a placeholder can open a
-   * word boundary that a format needs.
+   * The text with each secret replaced by its name. Names stay whole:
+   * detection sees only the text between them. Values this masker holds go
+   * first, by value, so a value printed without the context its format needs
+   * (a bearer token without "Bearer") is masked too. Then the detectors run in
+   * order, again until nothing changes, because a name can open a word
+   * boundary that a format needs.
    */
   mask(text: string): string {
     let current = text
     for (;;) {
-      const next = this.#detectors.reduce((masked, detector) => this.#maskOutsidePlaceholders(masked, detector), current)
+      let next = this.#maskHeld(current)
+      for (const detector of this.#detectors) {
+        next = this.#maskOutside(next, (part) => spans(part, detector).filter(([start, end]) => [...part.slice(start, end)].length >= this.#minLength), detector.label)
+      }
       if (next === current) return current
       current = next
     }
   }
 
-  /** The text with each placeholder's value put back, and the placeholders this load holds no value for. */
+  /** Whether masking would change the text, found without minting a name. */
+  holdsSecret(text: string): boolean {
+    return runs(text).some(
+      ([isPlaceholder, part]) =>
+        !isPlaceholder &&
+        (this.#held().some((entry) => entry.value !== null && part.includes(entry.value)) ||
+          this.#detectors.some((detector) => spans(part, detector).some(([start, end]) => [...part.slice(start, end)].length >= this.#minLength))),
+    )
+  }
+
+  /** The value a name stands for here, or null. */
+  valueOf(name: string): string | null {
+    return this.#byName.get(name)?.value ?? null
+  }
+
+  /**
+   * Gives a bound name back its value after a reload, when the value's tag is
+   * the name's: the process environment outlives the module. False otherwise.
+   */
+  fill(name: string, value: string): boolean {
+    const entry = this.#byName.get(name)
+    if (entry === undefined || entry.value !== null || this.#byValue.has(value) || tagOf(this.#key, value) !== entry.tag) return false
+    entry.value = value
+    this.#byValue.set(value, entry)
+    return true
+  }
+
+  /** The text with each name's value put back, and each name or token that has none here. */
   restore(text: string): Restored {
     const missing: string[] = []
     let restored = ''
     let at = 0
-    const scanner = new RegExp(PLACEHOLDER, 'g')
-    for (let found = scanner.exec(text); found !== null; found = scanner.exec(text)) {
-      const whole = found[0]
-      const value = this.#valueByTag.get(TAG_AT_END.exec(whole)?.[1] ?? '')
-      if (value === undefined) missing.push(whole)
-      restored += text.slice(at, found.index) + (value ?? whole)
-      at = found.index + whole.length
+    for (const found of text.matchAll(new RegExp(PLACEHOLDER + '|' + TOKEN, 'g'))) {
+      const name = found[1] ?? found[2]
+      const value = name === undefined ? null : this.valueOf(name)
+      if (value === null) missing.push(found[0])
+      restored += text.slice(at, found.index) + (value ?? found[0])
+      at = found.index + found[0].length
     }
     return { text: restored + text.slice(at), missing }
   }
 
-  #maskOutsidePlaceholders(text: string, detector: Detector): string {
+  /** Every name bound here, with or without a value: what is saved with the conversation. */
+  bindings(): readonly Binding[] {
+    return [...this.#byName.values()].map(({ name, tag, label }) => ({ name, tag, label }))
+  }
+
+  /** The names minted or given a value by masking since the last call, with their values, for the environment. */
+  takeUnsaved(): readonly (readonly [name: string, value: string])[] {
+    const unsaved = [...this.#unsaved]
+    this.#unsaved.clear()
+    return unsaved
+  }
+
+  #held(): readonly Entry[] {
+    return [...this.#byValue.values()].sort((a, b) => (b.value?.length ?? 0) - (a.value?.length ?? 0))
+  }
+
+  #maskHeld(text: string): string {
+    return this.#held().reduce((current, entry) => (entry.value === null ? current : this.#maskOutside(current, (part) => literalSpans(part, entry.value ?? ''), entry.label)), text)
+  }
+
+  #maskOutside(text: string, find: (part: string) => readonly Span[], label: string): string {
     return runs(text)
-      .map(([isPlaceholder, part]) => (isPlaceholder ? part : this.#maskPlain(part, detector)))
+      .map(([isPlaceholder, part]) => (isPlaceholder ? part : this.#maskPlain(part, find(part), label)))
       .join('')
   }
 
-  #maskPlain(text: string, detector: Detector): string {
+  #maskPlain(text: string, found: readonly Span[], label: string): string {
     let masked = ''
     let at = 0
-    for (const [start, end] of spans(text, detector)) {
-      const value = text.slice(start, end)
-      if ([...value].length < this.#minLength) continue
-      masked += text.slice(at, start) + placeholder(this.#showLabels ? detector.label : null, this.#tagFor(value))
+    for (const [start, end] of found) {
+      const { name } = this.#entryFor(text.slice(start, end), label)
+      masked += text.slice(at, start) + (NAME_CHAR.test(text.charAt(end)) ? '${' + name + '}' : '$' + name)
       at = end
     }
     return masked + text.slice(at)
   }
 
-  #tagFor(value: string): string {
-    const known = this.#tagByValue.get(value)
+  #entryFor(value: string, label: string): Entry {
+    const known = this.#byValue.get(value)
     if (known !== undefined) return known
     // As omp2 does, a tag another value holds is retried with the attempt appended.
     let tag = tagOf(this.#key, value)
-    for (let attempt = 1; this.#valueByTag.has(tag); attempt += 1) tag = tagOf(this.#key, value + '\x00' + attempt)
-    this.#valueByTag.set(tag, value)
-    this.#tagByValue.set(value, tag)
-    return tag
+    for (let attempt = 1; ; attempt += 1) {
+      const bound = this.#byTag.get(tag)
+      if (bound === undefined) break
+      if (bound.value === null) {
+        // A name bound before this load, for the value this tag names.
+        bound.value = value
+        this.#byValue.set(value, bound)
+        this.#unsaved.set(bound.name, value)
+        return bound
+      }
+      tag = tagOf(this.#key, value + '\x00' + attempt)
+    }
+    const prefix = this.#showLabels ? 'CCMP_' + label + '_' : 'CCMP_'
+    let number = 1
+    while (this.#byName.has(prefix + number) || this.#reserved.has(prefix + number)) number += 1
+    const entry: Entry = { name: prefix + number, tag, label, value }
+    this.#byName.set(entry.name, entry)
+    this.#byTag.set(tag, entry)
+    this.#byValue.set(value, entry)
+    this.#unsaved.set(entry.name, value)
+    return entry
   }
 }
 
-/** The tools whose placeholders are put back, innermost, before they run. */
-export const RESTORED_TOOLS: readonly ['Bash', 'Edit', 'Write', 'NotebookEdit'] = ['Bash', 'Edit', 'Write', 'NotebookEdit']
+/** Whether a tool's structured record holds a secret anywhere in its text. */
+export function recordHoldsSecret(record: unknown, masker: Masker): boolean {
+  if (typeof record === 'string') return masker.holdsSecret(record)
+  if (Array.isArray(record)) return record.some((item) => recordHoldsSecret(item, masker))
+  if (typeof record === 'object' && record !== null) return Object.values(record).some((item) => recordHoldsSecret(item, masker))
+  return false
+}
 
-export type RestoredCall = Extract<ToolCallInput, { readonly tool: (typeof RESTORED_TOOLS)[number] }>
+/**
+ * A command with an export line ahead of it for each name the pack could not
+ * set: the value single-quoted, so the shell reads it as data, and the
+ * command's own text unchanged.
+ */
+export function withExports(command: string, values: readonly (readonly [name: string, value: string])[]): string {
+  return values.map(([name, value]) => 'export ' + name + "='" + value.replaceAll("'", "'\\''") + "'\n").join('') + command
+}
 
-/** The fields a call's placeholders are put back in: a command or file content, never a path. */
-export function restoredFields(call: RestoredCall): readonly string[] {
+/** The file tools whose content gets values back, innermost, before they run. */
+export const FILE_TOOLS: readonly ['Edit', 'Write', 'NotebookEdit'] = ['Edit', 'Write', 'NotebookEdit']
+
+export type FileCall = Extract<ToolCallInput, { readonly tool: (typeof FILE_TOOLS)[number] }>
+
+/** The fields a file call's values go back into: file content, never a path. */
+export function restoredFields(call: FileCall): readonly string[] {
   switch (call.tool) {
-    case 'Bash':
-      return [call.command]
     case 'Edit':
       return [call.old_string, call.new_string]
     case 'Write':
@@ -315,23 +405,18 @@ export function restoredFields(call: RestoredCall): readonly string[] {
   }
 }
 
-export type CallRestoration =
-  | { readonly kind: 'restored'; readonly call: RestoredCall }
-  | { readonly kind: 'refused'; readonly reason: string }
+export type CallRestoration = { readonly kind: 'restored'; readonly call: FileCall } | { readonly kind: 'refused'; readonly reason: string }
 
-/** The call with its values put back, or a refusal naming each placeholder that has none here. */
-export function restoreCall(call: RestoredCall, masker: Masker): CallRestoration {
+/** The call with its values put back, or a refusal naming each name or token that has none here. */
+export function restoreCall(call: FileCall, masker: Masker): CallRestoration {
   const missing = new Set<string>()
   const restore = (text: string): string => {
     const restored = masker.restore(text)
     for (const item of restored.missing) missing.add(item)
     return restored.text
   }
-  let restored: RestoredCall
+  let restored: FileCall
   switch (call.tool) {
-    case 'Bash':
-      restored = { ...call, command: restore(call.command) }
-      break
     case 'Edit':
       restored = { ...call, old_string: restore(call.old_string), new_string: restore(call.new_string) }
       break
@@ -346,7 +431,7 @@ export function restoreCall(call: RestoredCall, masker: Masker): CallRestoration
       return unknown
     }
   }
-  return missing.size === 0 ? { kind: 'restored', call: restored } : { kind: 'refused', reason: refusal([...missing]) }
+  return missing.size === 0 ? { kind: 'restored', call: restored } : { kind: 'refused', reason: refusal([...missing], masker.bindings().map(({ name }) => name)) }
 }
 
 const NAMED = 3
@@ -356,21 +441,61 @@ function listed(items: readonly string[]): string {
   return items.length > NAMED ? named + ' and ' + (items.length - NAMED) + ' more' : named
 }
 
-function refusal(missing: readonly string[]): string {
-  const redactions = missing.filter((item) => item.endsWith(':REDACTED⟧'))
-  const unknown = missing.filter((item) => !item.endsWith(':REDACTED⟧'))
+/**
+ * Why a call was refused: names with no value here, and tokens that stand for
+ * none. A refused name that runs on past a bound one (`$CCMP_1abc`) gets the
+ * ${NAME} form, since reading the secret again would give the same name.
+ */
+export function refusal(missing: readonly string[], bound: readonly string[] = []): string {
+  const tokens = missing.filter((item) => item.startsWith('⟦'))
+  const names = missing.filter((item) => !item.startsWith('⟦'))
   const parts = ['Secret masking refused this call.']
-  if (unknown.length > 0) {
+  if (names.length > 0) {
     parts.push(
-      listed(unknown) +
-        (unknown.length === 1 ? ' has' : ' have') +
-        ' no value in this session, as after a restart or a reload. Read the secret from its source again to get a placeholder that works.',
+      listed(names) +
+        (names.length === 1 ? ' holds' : ' hold') +
+        ' no secret in this session, as after a restart. Read the secret from its source again to get a name that works.',
     )
   }
-  if (redactions.length > 0) {
-    parts.push(listed(redactions) + (redactions.length === 1 ? ' is a redaction and stands' : ' are redactions and stand') + ' for no value.')
+  for (const item of names) {
+    const name = item.replace(/^\$\{?/, '').replace(/\}$/, '')
+    const prefix = bound.filter((known) => name.startsWith(known) && name !== known).sort((a, b) => b.length - a.length)[0]
+    if (prefix !== undefined) parts.push(item + ' reads as one longer name: write ${' + prefix + '}' + name.slice(prefix.length) + '.')
   }
+  if (tokens.length > 0) parts.push(listed(tokens) + (tokens.length === 1 ? ' stands' : ' stand') + ' for no value.')
   return parts.join(' ')
+}
+
+/**
+ * Whether rows that come in by this door are masked. Every door whose text
+ * the transcript keeps or the model reads is; a door the engine adds stops
+ * this switch from compiling until someone decides it.
+ */
+export function masksDoor(door: SessionAppendDoor): boolean {
+  switch (door) {
+    // The person's words, and the queue record that keeps a typed message raw.
+    case 'prompt':
+    case 'queue':
+    // A command's rows: a slash command's text and ! shell output.
+    case 'command':
+    // The model's text: it reads it back next turn, and it can hold a value it worked out.
+    case 'response':
+    // What tools, deliveries, the engine and hooks hand the model.
+    case 'tool-result':
+    case 'tool-message':
+    case 'delivery':
+    case 'attachment':
+    case 'hook-context':
+    // Plugins' rows, a compaction's summary, and notices the transcript keeps.
+    case 'note':
+    case 'compaction':
+    case 'notice':
+      return true
+    default: {
+      const unknown: never = door
+      return unknown
+    }
+  }
 }
 
 const WITHHELD = '[cc-modpack withheld this text: secret masking failed on it]'
@@ -461,4 +586,52 @@ export function keyFromStore(value: unknown): Uint8Array | null {
   if (!parsed.success) return null
   const { key } = parsed.output
   return Uint8Array.from({ length: key.length / 2 }, (_, index) => Number.parseInt(key.slice(index * 2, index * 2 + 2), 16))
+}
+
+// The bindings this process saved for a conversation, kept in the environment
+// variable CCMP_NAMES so a reload finds them: names, tags and labels, never a
+// value. A child process inherits it, so it names its conversation's session.
+const NAME_GRAMMAR = String.raw`CCMP_(?:[A-Z0-9_]+_)?[0-9]+`
+const SavedNames = v.object({
+  version: v.literal(1),
+  session: v.string(),
+  names: v.pipe(
+    v.array(
+      v.object({
+        name: v.pipe(v.string(), v.regex(new RegExp('^' + NAME_GRAMMAR + '$'))),
+        tag: v.pipe(v.string(), v.regex(/^[A-Z0-9]{12}$/)),
+        label: v.pipe(v.string(), v.regex(/^[A-Z0-9_]{1,32}$/)),
+      }),
+    ),
+    v.maxLength(1024),
+  ),
+})
+
+/** The bindings as CCMP_NAMES holds them, for a conversation's session id. */
+export function namesRecord(session: string, names: readonly Binding[]): string {
+  return JSON.stringify({ version: 1, session, names })
+}
+
+/**
+ * The bindings CCMP_NAMES holds for this session: none when it is unset or
+ * names another session, null when it holds no form this version reads.
+ */
+export function namesFromRecord(record: string | undefined, session: string): readonly Binding[] | null {
+  if (record === undefined) return []
+  let value: unknown
+  try {
+    value = JSON.parse(record)
+  } catch {
+    return null
+  }
+  const parsed = v.safeParse(SavedNames, value)
+  if (!parsed.success) return null
+  return parsed.output.session === session ? parsed.output.names : []
+}
+
+/** The names of the masker's form that a text shows, each once. */
+export function namesIn(text: string): readonly string[] {
+  const found = new Set<string>()
+  for (const match of text.matchAll(/CCMP_[A-Za-z0-9_]*/g)) if (new RegExp('^' + NAME_GRAMMAR + '$').test(match[0])) found.add(match[0])
+  return [...found]
 }

@@ -23,58 +23,57 @@ const start = ($: Engine) => $.session.start({ cwd: '/tmp/modpack-test', surface
 const modpack = async ($: Engine): Promise<string> =>
   (await $.command.run({ command: 'modpack', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })).text ?? ''
 
-const NEXT_START =
-  '  Next start: Privacy writes no settings file. It sets its variables again at each start while it is on, and switching it or a setting off takes effect at the next start.'
-const NOT_TOUCHED =
-  "  Not touched: server-side usage accounting, other tools' telemetry and usage polling, and OpenTelemetry export (CLAUDE_CODE_ENABLE_TELEMETRY)."
+// The rest of the row note, after what applies now. A test that pins the whole row fails if the note is cut.
+const LATER = "; switching off applies at the next start; not touched: server-side usage accounting, other tools' telemetry, OpenTelemetry export"
+const row = (text: string): RegExp => new RegExp('\\n {2}Privacy +' + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\n')
 
-test('on: the core session start sets both variables, and /modpack says what applies now, at the next start and not at all', { options: { privacy: true } }, async ($, on) => {
+test('on: the core session start sets both variables, and the row says what applies now, at the next start and not at all', { options: { privacy: true } }, async ($, on) => {
   const vars = engine(on)
   await start($)
   expect(Object.fromEntries(vars)).toEqual({ DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' })
   const text = await modpack($)
-  expect(text).toMatch(/\n {2}Privacy +on\n/)
+  expect(text).toMatch(row('on: DISABLE_TELEMETRY=1 and DISABLE_ERROR_REPORTING=1 now' + LATER))
   expect(text).toMatch(/\n {2}DISABLE_TELEMETRY +1\n/)
-  expect(text.endsWith(
-    [
-      '\n\nPrivacy',
-      '  Now: DISABLE_TELEMETRY=1 (analytics events) and DISABLE_ERROR_REPORTING=1 (error reports) are set for the rest of this session, and processes started since inherit them.',
-      NEXT_START,
-      NOT_TOUCHED,
-    ].join('\n'),
-  )).toBe(true)
 })
 
 test('with analytics left on, only error reporting is switched off', { options: { privacy: true, privacy_analytics_off: false } }, async ($, on) => {
   const vars = engine(on)
   await start($)
   expect(Object.fromEntries(vars)).toEqual({ DISABLE_ERROR_REPORTING: '1' })
-  expect(await modpack($)).toContain(
-    '\n  Now: DISABLE_ERROR_REPORTING=1 (error reports) is set for the rest of this session, and processes started since inherit it.\n',
-  )
+  expect(await modpack($)).toMatch(row('on: DISABLE_ERROR_REPORTING=1 now' + LATER))
 })
 
 test('with both settings off, Privacy sets nothing and says so', { options: { privacy: true, privacy_analytics_off: false, privacy_error_reporting_off: false } }, async ($, on) => {
   const vars = engine(on)
   await start($)
   expect(vars.size).toBe(0)
-  expect(await modpack($)).toContain('\n  Now: both Privacy settings are off, so it sets nothing.\n')
+  expect(await modpack($)).toMatch(row('on: both settings are off, so it sets nothing' + LATER))
 })
 
-test('a held set and a refused set each leave a receipt, and Privacy keeps running', { options: { privacy: true } }, async ($, on) => {
+test('a held set and a refused set each leave a receipt beside the note, and Privacy keeps running', { options: { privacy: true } }, async ($, on) => {
   const vars = engine(on, { held: 'DISABLE_TELEMETRY', hookDeny: 'DISABLE_ERROR_REPORTING' })
   await start($)
   expect(vars.size).toBe(0)
-  const text = await modpack($)
-  expect(text).toMatch(/\n {2}Privacy +on, fell back: DISABLE_TELEMETRY is not set: held by policy; DISABLE_ERROR_REPORTING is not set: .*refused by a hook.*\n/)
-  expect(text).toContain('\n  Now: DISABLE_TELEMETRY and DISABLE_ERROR_REPORTING are not set to 1; a refusal shows in the Privacy row above.\n')
+  expect(await modpack($)).toMatch(
+    new RegExp(
+      '\\n {2}Privacy +on: DISABLE_TELEMETRY and DISABLE_ERROR_REPORTING not set; switching off .*OpenTelemetry export, ' +
+        'fell back: DISABLE_TELEMETRY is not set: held by policy; DISABLE_ERROR_REPORTING is not set: .*refused by a hook.*\\n',
+    ),
+  )
 })
 
-test('off: session start sets nothing and /modpack has no Privacy section', async ($, on) => {
+test('one set and one held: the longest note is shown whole', { options: { privacy: true } }, async ($, on) => {
+  const vars = engine(on, { held: 'DISABLE_TELEMETRY' })
+  await start($)
+  expect(Object.fromEntries(vars)).toEqual({ DISABLE_ERROR_REPORTING: '1' })
+  expect(await modpack($)).toMatch(
+    row('on: DISABLE_ERROR_REPORTING=1 now; DISABLE_TELEMETRY not set' + LATER + ', fell back: DISABLE_TELEMETRY is not set: held by policy'),
+  )
+})
+
+test('off: session start sets nothing and the row says off', async ($, on) => {
   const vars = engine(on)
   await start($)
   expect(vars.size).toBe(0)
-  const text = await modpack($)
-  expect(text).toMatch(/\n {2}Privacy +off\n/)
-  expect(text).not.toContain('\n\nPrivacy')
+  expect(await modpack($)).toMatch(/\n {2}Privacy +off\n/)
 })

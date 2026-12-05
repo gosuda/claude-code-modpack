@@ -33,7 +33,9 @@ const fields = read.output.userConfig
 const problems: string[] = []
 if (read.output.name !== PLUGIN) problems.push(`plugin.json name is "${read.output.name}", but the hooks use "${PLUGIN}"`)
 
-const expected: string[] = []
+// Key fields come first, so /plugin configure shows them first (docs/spikes.md S4d).
+const secrets = [...new Set(Object.values(GROUPS).flatMap((group): readonly string[] => group.secrets))]
+const expected: string[] = [...secrets]
 const seenGroups = new Set<string>()
 for (const feature of FEATURES) {
   expected.push(feature.id, ...feature.settings)
@@ -43,8 +45,6 @@ for (const feature of FEATURES) {
     expected.push(...GROUPS[group].settings)
   }
 }
-const secrets = [...new Set(Object.values(GROUPS).flatMap((group): readonly string[] => group.secrets))]
-expected.push(...secrets)
 const keys = Object.keys(fields)
 const at = expected.findIndex((key, index) => keys[index] !== key)
 if (at >= 0 || keys.length !== expected.length) {

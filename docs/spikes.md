@@ -19,14 +19,14 @@ The raw receipts stay on the machine that ran them and are not in this repositor
 | S2d | One real body for the allowlist | partial | The allowlist below. No `tool_reference` block was seen on the wire |
 | S2e | Is a body over 4 MiB visible to the hook? | pass | No context cap for routed agents |
 | S3 | Can a `turn.step` abort-and-retry carry a reminder? | fail | The plan's fallback: prose rules do not interrupt |
-| S4a–c | `/config` rows, `config.describe` relabel and hide, `config.set` deny | pass | One labelled row per field; settings hide while their switch is off |
-| S4d | `/plugin configure` sets a secret | pass | Keys go to the credentials store. The dialog skips `config.set`, so `parse` still checks what it saves |
+| S4a–c | `/config` rows, `config.describe` relabel and hide, `config.set` deny | pass | One labelled row per field; settings hide while their switch is off, unless their saved value was refused |
+| S4d | `/plugin configure` sets a secret | pass | Keys come first in the dialog and go to the credentials store. The dialog skips `config.set`, so `parse` checks what it saves, a toast counts the problems and a refused row says why. A shipped default never changes without a migration |
 | S4e | Does a switch-off reload remove the feature's parts? | pass with a fallback | Hooks, commands and agent types go; a tool stays, and a core `tool.list` hook removes it |
 | S4f | Do about 50 `userConfig` fields load? | pass | The field shape below |
 | S5 | Vendored Valibot and re2js under strict `tsc` | pass | `declaration: true` and `skipLibCheck: true` |
 | S6 | OpenRouter Decisions | not run: needs a key | Owed before Wave 4 |
-| S7 | Does `DISABLE_NON_ESSENTIAL_MODEL_CALLS` refuse the plugin's model calls? Is `$.env.set` visible? | partial | The variable refuses nothing. Hook-level evidence was accepted on 2026-12-04, so no network capture runs |
-| S8 | Secret masking | pass in both modes, REPL and Poll rows included | Masks rows at five `session.append` doors and restores values at `tool.call`, innermost of the pack's hooks |
+| S7 | Does `DISABLE_NON_ESSENTIAL_MODEL_CALLS` refuse the plugin's model calls? Is `$.env.set` visible? | partial | The variable refuses nothing. Privacy sets `DISABLE_TELEMETRY` with `$.env.set` at session start, which stopped the telemetry batches in Wave 2; it writes no settings file. Hook-level evidence only, as accepted on 2026-12-04 |
+| S8 | Secret masking | pass in both modes, REPL and Poll rows included; restore through environment variables passes in auto mode (Wave 2b) | Masks rows at every `session.append` door as names of variables it sets with `$.env.set` (literal names only). Bash runs as written; file content gets the values at `tool.call`, innermost of the pack's hooks |
 | S9 | Can project settings set plugin options? | pass | Options never come from project or local settings |
 | S10 | Hook order within one plugin | pass | The first registered hook is outermost, so the unmask hook is registered last |
 | S11 | Does nomnoml run in the mod environment? | pass | Runs in-process, with no bun or node fallback |
@@ -156,7 +156,7 @@ Runs: `verify/s4` (2.1.337).
 What the pack does:
 - The switches and their settings are rows in manifest order.
 - Labels leave out the pack's name, which the menu adds itself.
-- `config.describe` hides the settings of off features.
+- `config.describe` hides the settings of off features. A row whose saved value `parse` refused shows anyway, with a note (S4d).
 - `config.set` refuses bad values with a reason.
 - The always-on core removes the tools of switched-off features in a `tool.list` hook. Agent types and commands need nothing: a reload drops them.
 
@@ -170,7 +170,17 @@ Run in Wave 1 verification, in a throwaway `CLAUDE_CONFIG_DIR` with a fake key. 
 - The dialog does not run `config.set`. It saved `http://bad.example` as the judge base URL; `parse` fell back to the default and `/modpack` listed the problem.
 - The dialog writes every boolean and choice value, defaults included, into user settings, and draws text and number defaults blank.
 
-What the pack does: the README sends people to `/plugin configure` for keys only, and `parse` never trusts a value because it was saved.
+What the pack does:
+- The six key fields come first in the manifest, so the dialog shows them first. The first one's title says to enter keys there and change the rest in `/config`, and its description adds why: the dialog skips the pack's checks and saves every value it shows. The README says the same.
+- `parse` never trusts a value because it was saved. A refused value takes its default. A toast at session start, and so at each reload, counts the problems and points to `/modpack`. The refused row shows in `/config`, even while its feature is off. Its label ends "(refused, using <default>)", and its description gives the reason and the default in use.
+- Once the pack is released, a shipped default never changes without a migration, because the dialog writes defaults into user settings.
+
+**Wave 2b checks.** Run w2b-core `live`, 2.1.337: an interactive session in a throwaway config folder that was never logged in, with `judge_base_url: "http://bad.example"` and `loop_guard_limit: 0` seeded in its user settings. Receipts: `~/.local/share/claude-code-modpack/spikes/wave2b/w2b-core/`.
+- The dialog listed the six key fields first. It draws the focused field's description under the list. At 200 by 50 the list ran past the screen and the description was cut off; at 200 by 120 the TypeSafe key's guidance showed. So the first key's title carries the guidance too: "TypeSafe key · enter keys here, change the rest in /config" drew whole at 200 by 50.
+- A toast at start read "cc-modpack: 2 option problems. Each uses its default. Run /modpack.". It showed again after a hot reload. `/modpack` listed both problems.
+- In `/config` both refused rows showed, though Stop gate and Loop guard were off: "Judge · base URL (refused, using the default)" and "Loop guard · limit (refused, using 4)".
+- The menu's editor for a row drew the manifest's description, not the one `config.describe` answered, though `$.config.list` returned the answered one. The list draws no description for a plugin row. So the label carries the refusal.
+- Each launch in that folder re-laid `.claude-plugin/types/claude-code-tools/index.d.ts` from its own tool list, even with `--strict-mcp-config`. The file was restored from a snapshot.
 
 ### S4f: `userConfig` shape
 
@@ -185,10 +195,11 @@ Runs: a1 `run1` and the `validate` and `plugin test` logs.
 
 So a choice row is a string with `options`, a text row is a plain string, a number row is a number, and a switch is a boolean.
 
-Fifty fields with defaults pass `claude plugin validate`, and `register` received all fifty. Three cautions:
+Fifty fields with defaults pass `claude plugin validate`, and `register` received all fifty. Four cautions:
 - Sensitive values arrive as plain values.
 - `validate` does not catch a string default on a number field.
 - In `claude plugin test`, `test(name, { options }, body)` overrides reach `register`, but a test must install `mock.env(on, vars)` or hook `env.get`. Without that, every hook that reads `$.env` is skipped.
+- An option of the wrong type fails the module's load, in the kit (a string for a boolean) and live (Wave 2b run w2b-core `live`, a string for a number): `cc-modpack: hooks module did not load: options do not fit plugin.json userConfig: Loop guard · limit must be a number`, and `/modpack` was an unknown command. So `parse` only sees values of the declared type, and a wrong-typed value turns the whole pack off.
 
 ### S5: vendoring and strict TypeScript
 
@@ -211,23 +222,48 @@ Runs: a4 `s7-*` (13 runs).
 - No first-party event batch reached `http.fetch` in the three runs with the variable set. One reached it in seven of eight runs without it.
 - That is hook-level evidence, not a network capture. It was accepted as enough on 2026-12-04.
 
-The pack's own plan for privacy stands: write the keys to settings.json after `$.ui.ask`, effective at the next start. An `api-error` 429 from `$.model.complete` means "unavailable now", with no fallback call.
+An `api-error` 429 from `$.model.complete` means "unavailable now", with no fallback call.
+
+**Wave 2 checks.** Runs w2-verify `off-M`, `off-L` and `off-C`: Code Mode off, haiku, with an observer plugin that recorded each request `http.fetch` saw. Raw receipts: `~/.local/share/claude-code-modpack/spikes/wave2/w2-verify/`.
+- With Privacy on (`off-M`, `off-L`), its `$.env.set` ran at session start, and no `/api/event_logging/v2/batch` request reached `http.fetch`. The init event read `analytics_disabled: true`.
+- With every switch off (`off-C`), one batch went out, about 4.9 s after the prompt. The init event read `analytics_disabled: false`.
+- The Code Mode on run (`on`, Privacy on) saw no batch in about 3 minutes. It had no control run.
+- So a set at session start stops the built-in `cc-plugin-telemetry` batches for the rest of the session. A reload runs `session.start` again, so switching Privacy on applies at that reload; no run measured the reload case.
+- The effect of `DISABLE_ERROR_REPORTING` was not observed.
+- The settings-write fallback (write the keys to settings.json after `$.ui.ask`) was not built.
 
 ### S8: secret masking
 
-Runs: a4 `s8-a` and `s8-resume`.
+Runs: a4 `s8-a` and `s8-resume`; Wave 2 w2-verify; Wave 2b w2b-mask (raw receipts: `~/.local/share/claude-code-modpack/spikes/wave2b/w2b-mask/`).
 
-- A `session.append` hook masked tool-result rows, and an innermost `tool.call` hook unmasked placeholders. Together they kept a seeded AWS key out of:
-  - the transcript, across a resume (0 occurrences, 14 placeholders);
-  - the stream output and both debug logs;
-  - every engine body seen at `http.fetch`.
-- An `echo` of the placeholder ran with the real value, while the stored call kept the placeholder.
-- `cache_read_input_tokens` grew every turn: 31,579, then 36,404 and 36,567, and 36,744 after the resume. So the prompt prefix stayed byte-stable across the resume.
+**Wave 0 and Wave 2: restore by rewrite.** Placeholders read `⟦SECRET:LABEL:TAG⟧`, and an innermost `tool.call` hook wrote the values back into Bash commands and file content.
+- The seeded AWS key stayed out of the transcript (across a resume), the stream output, the debug logs and every engine body seen at `http.fetch`, in both modes (a4 `s8-a`, `s8-resume`; w2-verify `off-M` and `on`, with a control run that leaked it). Poll results and REPL rows carried placeholders only.
+- `cache_read_input_tokens` grew every turn, across the resume too, so the prompt prefix stayed byte-stable.
+- A second plugin loaded after the pack saw a restored value in its `tool.call` hook. S10 orders hooks within one plugin only.
+- In auto mode the engine gives no classifier verdict for a call a hook rewrote. So a Bash command with a restored key stopped to ask, and the prompt showed the key; under `claude -p` it was refused. This led to the environment-variable design below (decided 2026-12-05).
 
-**Wave 2 checks.** The built feature ran with every Wave 2 switch on.
-- **Code Mode off** (run w2-verify `off-M`, haiku): a fake AWS key read with `cat` showed only as its placeholder. `echo '<placeholder>' | tee` wrote the real key to the file, and its output came back masked. A made-up placeholder was refused with the reason. The key appeared 0 times in the stream output, 0 times in the transcript, and in none of the request bodies an `http.fetch` observer saw. A control run with every switch off showed the key 4 times in the stream output and 3 times in the transcript, and sent it in one request body.
-- **Code Mode on** (run w2-verify `on`, sonnet): the same steps through REPL scripts, plus `edit()` with a placeholder and a script that logged the secret file after 40 s, read back with Poll. The transcript held the key 0 times and placeholders 41 times. The Poll result that carried the late log held the placeholder, and so did the inner Bash rows. No request body held the key. In the builder's run w2-mask `on`, 4 of its 7 `poll_events` attachments carried script output with placeholders, and none held the key.
-- **Order across plugins.** A second plugin, loaded after the pack, ran its `tool.call` hook inside the pack's hooks, and saw the restored key in both modes. S10 orders hooks within one plugin only.
+**Wave 2b: restore through environment variables.**
+- `$.env.set` takes only a literal name. `claude plugin validate` refused a concatenation, a template with a substitution and a `const`: "$.env.set takes a literal name as its first argument, so the variables a module reads and writes can be listed". So a name cannot carry the tag. A `switch` with one literal call per name passes, and `validate` lists every name.
+- `$.state` with `lasts: "transcript"` needs a types contract that `plugin.json` names ("cc-modpack.secret-names is not declared"). The pack does not use it.
+- A second unmatched `prompt.compose` hook in one module fails `validate`; a matcher on `model` passes.
+- A variable set with `$.env.set` reached Bash in both modes. Code Mode off: `echo "$CCMP_PROBE_1"` printed the value. Code Mode on: a script's `$` printed it, with no permission prompt.
+- Claude Code asks before any Bash command that reads a variable: "A variable in this command can't be checked before it runs". An allow rule does not cover it. In auto mode the classifier settles that ask and accepted every such command. In default mode the person must approve it, and `claude -p` refuses it.
+
+Live checks of the built feature (haiku for Code Mode off, sonnet for Code Mode on, Secret masking on):
+- **`-p` with `--allowedTools 'Bash(cat *)' 'Bash(echo *)'`** (run `off-A-allow`): `cat` showed the key as `$CCMP_AWS_ACCESS_KEY_1`. `echo "$CCMP_AWS_ACCESS_KEY_1" | wc -c` was refused by the variable check above. The key appeared 0 times in the stream output and in the transcript.
+- **`-p --permission-mode auto`** (run `off-B-auto`): the same command printed 21 (the 20-character key and a newline), approved by the classifier with the command as written. `echo "$CCMP_AWS_ACCESS_KEY_1"` printed the key, and the stored result read `$CCMP_AWS_ACCESS_KEY_1`. `$CCMP_AWS_ACCESS_KEY_9` was refused with the pack's reason. The key appeared 0 times in the stream output and in the transcript.
+- **`--resume` of that session in a new process**: a second key read from another file became `$CCMP_AWS_ACCESS_KEY_2`, because the conversation already showed `_1`. `echo "$CCMP_AWS_ACCESS_KEY_1" | wc -c` was refused: the new process holds no value for it.
+- **Code Mode on, auto mode, no allow rule** (run `on`, tmux): `cat`, `echo "$CCMP_AWS_ACCESS_KEY_1" | wc -c` (21) and `echo` ran in REPL scripts with no permission prompt. No captured frame showed the key. The transcript held the key 0 times and the name 39 times.
+- **Code Mode on, `write()`**: inside the project folder it ran with no prompt, because auto mode lets a script's edits inside the project through without a classifier. The file held the real key, and the stored record was cut. Outside the project folder it asked, and the prompt's diff showed the key (`1 KEY=AKIA…`). Denied, nothing was written.
+- **Code Mode on, the other doors and a reload** (runs `on2`, `on3`): a key typed in a prompt, a key typed while Claude was busy (its `queue-operation` record), and `! cat creds.txt` (the `bash-stdout` row) were all stored as names; the transcripts held the keys 0 times. Claude named the prompt section's example names, so the section was sent. Those examples were real name forms then; the section now writes `$CCMP_<KIND>_<n>` instead. After two hot reloads of the module (an edit of its source, seen in the debug log as `reloaded`, each followed by `session.start`), both names gave 21 with no file read again. After `/clear`, `env | grep -c '^CCMP_AWS'` printed 0: the values had left the environment.
+
+What the pack does:
+- Each secret becomes `$CCMP_<LABEL>_<n>` (`$CCMP_<n>` with labels off): the lowest number that the conversation has not shown and no other value holds. Where a letter, digit or underscore follows, it writes `${NAME}`. In a script's template literal that form throws, which fails safe.
+- 66 names can be set: four per label, one per own key, and 32 without a label. A name past them is still minted, and a command that uses it gets an `export` line with the value, single-quoted, in front of it: a rewrite, with a receipt.
+- Bash runs as written. Its hook refuses a name that holds no value here, and outbound's `⟦SECRET:LABEL:REDACTED⟧`. Edit, Write and NotebookEdit get the values written into their content, never a path.
+- Each name's tag (HMAC of the value) and label go into `CCMP_NAMES`, stamped with the session id, never a value. After a reload the pack reads it back and takes each value from the environment only if its tag checks out. A new process, a child process (another session id) or a swapped-in conversation (`session.load`) starts without values, and the names its conversation shows are never minted again.
+- A value once masked is masked wherever it shows, so `echo` of a bearer token comes back as its name.
+- Every `session.append` door is masked; an exhaustive switch makes a new door a compile error.
 
 ### S9: project settings
 

@@ -14,21 +14,45 @@ const LABELS: ReadonlyMap<string, string> = new Map([
   ['Workflow', 'description'],
 ])
 
-/** JSON text with object keys sorted by UTF-16 code units (RFC 8785's order), so key order never splits one call in two. */
+/**
+ * The most objects and arrays canonical nests, the outermost counted. Tool
+ * schemas nest a few levels. In the test runner of 2.1.337 the recursion
+ * overflowed the stack near 13,000 levels. So the limit stops a deep input
+ * long before the stack runs out, and the hook lets that call run unguarded.
+ */
+export const MAX_DEPTH = 256
+
+/** canonical's refusal of a value nested deeper than MAX_DEPTH. */
+export class TooDeep extends Error {
+  override readonly name: string = 'TooDeep'
+
+  constructor() {
+    super('nested deeper than ' + MAX_DEPTH + ' objects and arrays')
+  }
+}
+
+/**
+ * JSON text with object keys sorted by UTF-16 code units (RFC 8785's order), so key order never splits one call in two.
+ * Throws TooDeep for a value nested deeper than MAX_DEPTH.
+ */
 export function canonical(value: unknown): string {
+  return canonicalAt(value, 0)
+}
+
+// `outer`: how many objects and arrays hold `value`.
+function canonicalAt(value: unknown, outer: number): string {
+  if (typeof value !== 'object' || value === null) return JSON.stringify(value) ?? 'null'
+  if (outer >= MAX_DEPTH) throw new TooDeep()
   if (Array.isArray(value)) {
     const items: readonly unknown[] = value
-    return '[' + items.map((item) => canonical(item)).join(',') + ']'
+    return '[' + items.map((item) => canonicalAt(item, outer + 1)).join(',') + ']'
   }
-  if (typeof value === 'object' && value !== null) {
-    const entries: [string, unknown][] = Object.entries(value)
-    const fields = entries
-      .filter(([, item]) => item !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([key, item]) => JSON.stringify(key) + ':' + canonical(item))
-    return '{' + fields.join(',') + '}'
-  }
-  return JSON.stringify(value) ?? 'null'
+  const entries: [string, unknown][] = Object.entries(value)
+  const fields = entries
+    .filter(([, item]) => item !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, item]) => JSON.stringify(key) + ':' + canonicalAt(item, outer + 1))
+  return '{' + fields.join(',') + '}'
 }
 
 /**
@@ -48,7 +72,10 @@ function fingerprint(text: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
 }
 
-/** One call's key: the tool and its arguments in canonical form, less the envelope (the call's id, its loop) and the tool's label. */
+/**
+ * One call's key: the tool and its arguments in canonical form, less the envelope (the call's id, its loop) and the tool's label.
+ * Throws TooDeep when the input, itself counted, nests deeper than MAX_DEPTH.
+ */
 export function callKey(tool: string, input: object): string {
   const label = LABELS.get(tool)
   const args: Record<string, unknown> = {}

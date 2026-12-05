@@ -16,7 +16,7 @@ export type Enabled<K extends FeatureId> = { readonly enabled: true } & Settings
  * is a named function that core/start.ts calls.
  */
 export type FeatureModule<K extends FeatureId> = {
-  /** The names the feature passes to $.tool.register, so the core can hide them while it is not running. */
+  /** The names the feature passes to $.tool.register, so the core can hide them while it is not running (hiddenTools). */
   readonly tools: readonly string[]
   /**
    * Registers the feature's hooks. Do every step that can throw before the
@@ -36,18 +36,23 @@ export type FeatureModules = { readonly [K in FeatureId]?: FeatureModule<K> }
  * Installs the switched-on features in the order of FEATURES. Each runs in
  * its own try, so a throw stops only that feature and leaves a receipt. A
  * switched-on feature with no module is receipted as not built yet.
- *
- * Returns the tools of every built feature that is not running (switched
- * off, or failed to install), for the core to hide.
  */
-export function install(config: ModpackConfig, modules: FeatureModules, receipts: Receipts, outbound: Outbound): ReadonlySet<string> {
-  const hiddenTools = new Set<string>()
+export function install(config: ModpackConfig, modules: FeatureModules, receipts: Receipts, outbound: Outbound): void {
+  for (const { id } of FEATURES) installOne(id, config, modules, receipts, outbound)
+}
+
+/**
+ * The tools of every built feature that is not running now: switched off, or
+ * failed at install or at session start. The core reads it each time the
+ * engine asks for the tool list, so a start that fails hides its tools too.
+ */
+export function hiddenTools(config: ModpackConfig, modules: FeatureModules, receipts: Receipts): ReadonlySet<string> {
+  const hidden = new Set<string>()
   for (const { id } of FEATURES) {
-    installOne(id, config, modules, receipts, outbound)
     const isRunning = config[id].enabled && receipts.standing(id).kind === 'running'
-    if (!isRunning) for (const tool of modules[id]?.tools ?? []) hiddenTools.add(tool)
+    if (!isRunning) for (const tool of modules[id]?.tools ?? []) hidden.add(tool)
   }
-  return hiddenTools
+  return hidden
 }
 
 function installOne<K extends FeatureId>(id: K, config: ModpackConfig, modules: FeatureModules, receipts: Receipts, outbound: Outbound): void {

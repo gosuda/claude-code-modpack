@@ -7,6 +7,48 @@
   },
   "license": "Apache-2.0",
   "userConfig": {
+    "typesafe_key": {
+      "type": "string",
+      "title": "TypeSafe key · enter keys here, change the rest in /config",
+      "description": "Enter your keys on this screen and change every other setting in /config, because this screen skips the pack's checks and saves every value it shows. Then run /modpack. This key is for TypeSafe System One, the default judge backend.",
+      "sensitive": true,
+      "default": ""
+    },
+    "openrouter_key": {
+      "type": "string",
+      "title": "OpenRouter key",
+      "description": "API key for OpenRouter, used by the judge's openrouter backend and the openrouter route of Subagent routing and Ask model.",
+      "sensitive": true,
+      "default": ""
+    },
+    "minimax_key": {
+      "type": "string",
+      "title": "MiniMax key",
+      "description": "API key for MiniMax, used by the minimax route of Subagent routing and Ask model.",
+      "sensitive": true,
+      "default": ""
+    },
+    "moonshot_key": {
+      "type": "string",
+      "title": "Moonshot key",
+      "description": "API key for Moonshot (Kimi), used by the moonshot route of Subagent routing and Ask model.",
+      "sensitive": true,
+      "default": ""
+    },
+    "zai_key": {
+      "type": "string",
+      "title": "Z.ai key",
+      "description": "API key for Z.ai (GLM), used by the zai route of Subagent routing and Ask model.",
+      "sensitive": true,
+      "default": ""
+    },
+    "deepseek_key": {
+      "type": "string",
+      "title": "DeepSeek key",
+      "description": "API key for DeepSeek, used by the deepseek route of Subagent routing and Ask model.",
+      "sensitive": true,
+      "default": ""
+    },
     "stop_gate": {
       "type": "boolean",
       "title": "Stop gate",
@@ -361,7 +403,7 @@
     "loop_guard": {
       "type": "boolean",
       "title": "Loop guard",
-      "description": "Refuse a tool call that repeats more times in a row than the limit.",
+      "description": "Refuse a tool call that repeats more times in a row than the limit. It hooks every tool, which turns off WebFetch and WebSearch moving to the background, a served call's live output and Code Mode's wait for a stopped result.",
       "default": false
     },
     "loop_guard_limit": {
@@ -433,7 +475,7 @@
     "privacy": {
       "type": "boolean",
       "title": "Privacy",
-      "description": "Turn off Claude Code analytics and error reporting from the next start.",
+      "description": "Turn off Claude Code analytics and error reporting from now on. Switching it off applies at the next start.",
       "default": false
     },
     "privacy_analytics_off": {
@@ -451,7 +493,7 @@
     "secret_masking": {
       "type": "boolean",
       "title": "Secret masking",
-      "description": "Show secrets to the model as placeholders. Tools still get the real value. Best effort.",
+      "description": "Claude sees a name such as $CCMP_AWS_ACCESS_KEY_1 in place of each secret. Shell commands use it as a variable the pack sets, so they run unchanged and auto mode keeps approving them. A command that uses a name past those the pack can set carries the value itself, so it asks and its prompt shows the value. Writing a secret into a file restores the real value, so in auto mode a write outside the project folder asks and its prompt shows the value. Best effort, not a security boundary: another plugin's tool hooks or a shell command can read the value.",
       "default": false
     },
     "secret_masking_extra_patterns": {
@@ -469,50 +511,7 @@
     "secret_masking_show_labels": {
       "type": "boolean",
       "title": "Secret masking · show labels",
-      "description": "Name the kind of secret inside each placeholder.",
+      "description": "Name the kind of secret in each variable name, such as AWS_ACCESS_KEY.",
       "default": true
-    },
-    "typesafe_key": {
-      "type": "string",
-      "title": "TypeSafe key",
-      "description": "API key for TypeSafe System One, the default judge backend.",
-      "sensitive": true,
-      "default": ""
-    },
-    "openrouter_key": {
-      "type": "string",
-      "title": "OpenRouter key",
-      "description": "API key for OpenRouter: the judge's openrouter backend and the openrouter route.",
-      "sensitive": true,
-      "default": ""
-    },
-    "minimax_key": {
-      "type": "string",
-      "title": "MiniMax key",
-      "description": "API key for the minimax route.",
-      "sensitive": true,
-      "default": ""
-    },
-    "moonshot_key": {
-      "type": "string",
-      "title": "Moonshot key",
-      "description": "API key for the moonshot (Kimi) route.",
-      "sensitive": true,
-      "default": ""
-    },
-    "zai_key": {
-      "type": "string",
-      "title": "Z.ai key",
-      "description": "API key for the zai (GLM) route.",
-      "sensitive": true,
-      "default": ""
-    },
-    "deepseek_key": {
-      "type": "string",
-      "title": "DeepSeek key",
-      "description": "API key for the deepseek route.",
-      "sensitive": true,
-      "default": ""
-    }
-  }
+    }  }
 }

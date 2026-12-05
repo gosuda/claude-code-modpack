@@ -6,7 +6,6 @@ import { Outbound } from './core/outbound'
 import { Receipts } from './core/receipts'
 import { installLoopGuard } from './features/loop-guard'
 import { installModelTuning } from './features/model-tuning'
-import { installPrivacy } from './features/privacy'
 import { installSecretMasking } from './features/secret-masking'
 
 export const register: Register = (on, options) => {
@@ -17,9 +16,10 @@ export const register: Register = (on, options) => {
   const modules: FeatureModules = {
     model_tuning: { tools: [], install: (settings) => { installModelTuning(on, settings) } },
     loop_guard: { tools: [], install: (settings, fellBack) => { installLoopGuard(on, settings, fellBack) } },
-    privacy: { tools: [], install: (settings) => { installPrivacy(on, settings) } },
+    // Privacy's work is all at session start (core/start.ts).
+    privacy: { tools: [], install: () => {} },
     secret_masking: { tools: [], install: (settings, fellBack, outbound) => { installSecretMasking(on, settings, fellBack, outbound, options) } },
   }
-  const hiddenTools = install(parsed.config, modules, receipts, outbound)
-  gui(on, options, parsed, hiddenTools, receipts)
+  install(parsed.config, modules, receipts, outbound)
+  gui(on, options, parsed, modules, receipts)
 }

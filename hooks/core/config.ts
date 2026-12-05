@@ -123,12 +123,15 @@ export type Off = { readonly enabled: false }
 export type FeatureConfig<K extends FeatureId> = Off | ({ readonly enabled: true } & Settings[K])
 export type ModpackConfig = { readonly [K in FeatureId]: FeatureConfig<K> }
 
-/** A field that fell back to its default, and why. The message never quotes an API key or a base URL. */
-export type Issue = { readonly key: OptionKey; readonly message: string }
+/**
+ * A field that fell back to its default, and why. The message never quotes an
+ * API key or a base URL. `fallback` is the default as plugin.json declares it.
+ */
+export type Issue = { readonly key: OptionKey; readonly message: string; readonly fallback: boolean | number | string }
 export type ParseResult = { readonly config: ModpackConfig; readonly issues: readonly Issue[] }
 
 type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string }
-type Field<T> = { readonly fallback: T; readonly parse: (raw: unknown) => Parsed<T> }
+type Field<T> = { readonly declared: boolean | number | string; readonly fallback: T; readonly parse: (raw: unknown) => Parsed<T> }
 
 const ok = <T>(value: T): Parsed<T> => ({ ok: true, value })
 const no = (reason: string): Parsed<never> => ({ ok: false, reason })
@@ -137,6 +140,7 @@ const MAX_ENTRIES = 32
 
 function field<S extends v.GenericSchema>(fallback: boolean | number | string, schema: S): Field<v.InferOutput<S>> {
   return {
+    declared: fallback,
     fallback: v.parse(schema, fallback),
     parse: (raw) => {
       const result = v.safeParse(schema, raw)
@@ -403,13 +407,13 @@ const OFF: Off = { enabled: false }
 export function parse(options: Readonly<Record<string, unknown>>): ParseResult {
   const issues: Issue[] = []
   const read = <K extends OptionKey>(key: K): Values[K] => {
-    const declared = FIELDS[key]
+    const spec = FIELDS[key]
     const raw = options[key]
-    if (raw === undefined) return declared.fallback
-    const result = declared.parse(raw)
+    if (raw === undefined) return spec.fallback
+    const result = spec.parse(raw)
     if (result.ok) return result.value
-    issues.push({ key, message: result.reason })
-    return declared.fallback
+    issues.push({ key, message: result.reason, fallback: spec.declared })
+    return spec.fallback
   }
 
   const enabled = new Map<FeatureId, boolean>(FEATURES.map((feature) => [feature.id, read(feature.id)]))

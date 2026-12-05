@@ -48,8 +48,8 @@ test('a bad value falls back to its default and names its field', () => {
   expect(config.loop_guard).toEqual({ enabled: true, limit: 4 })
   expect(isOff(config, 'stop_gate')).toBe(true)
   expect(issues).toEqual([
-    { key: 'stop_gate', message: 'must be on or off' },
-    { key: 'loop_guard_limit', message: 'must be a whole number from 1 to 100' },
+    { key: 'stop_gate', message: 'must be on or off', fallback: false },
+    { key: 'loop_guard_limit', message: 'must be a whole number from 1 to 100', fallback: 4 },
   ])
 })
 
@@ -197,7 +197,7 @@ test('keys reach the features that use them and never print', () => {
   expect(config.stop_gate.enabled && config.stop_gate.judge.key?.reveal()).toBe(MARKER + '-or')
   expect(config.ask_model.enabled && config.ask_model.routes.openrouter.key?.reveal()).toBe(MARKER + '-or')
   expect(config.ask_model.enabled && config.ask_model.routes.minimax.key).toBeNull()
-  expect(issues).toEqual([{ key: 'minimax_key', message: 'is not a usable key: use printable ASCII with no spaces' }])
+  expect(issues).toEqual([{ key: 'minimax_key', message: 'is not a usable key: use printable ASCII with no spaces', fallback: '' }])
   expect(printable(config).includes(MARKER)).toBe(false)
   expect(String(config.stop_gate.enabled && config.stop_gate.judge.key)).toBe('[secret]')
 })

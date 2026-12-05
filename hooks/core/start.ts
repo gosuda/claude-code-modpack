@@ -22,25 +22,31 @@ import { startSecretMasking } from '../features/secret-masking'
 export async function startFeatures($: EngineInterface, config: ModpackConfig, receipts: Receipts): Promise<void> {
   await Promise.all([
     // Each feature with start work adds its line here.
-    startOne(config, receipts, 'privacy', (settings, fellBack) => startPrivacy($, settings, fellBack)),
+    startOne(config, receipts, 'privacy', (settings, fellBack, note) => startPrivacy($, settings, fellBack, note)),
     startOne(config, receipts, 'secret_masking', () => startSecretMasking($)),
   ])
 }
 
 /**
  * One feature's start, in its own try. It runs only while the feature is on
- * and installed; a throw marks the feature failed. It never rejects.
+ * and installed; a throw marks the feature failed, which also hides its tools.
+ * `fellBack` leaves a receipt and `note` sets the feature's /modpack line
+ * (Receipts). It never rejects.
  */
 export async function startOne<K extends FeatureId>(
   config: ModpackConfig,
   receipts: Receipts,
   id: K,
-  start: (settings: Enabled<K>, fellBack: (note: string) => void) => Promise<void>,
+  start: (settings: Enabled<K>, fellBack: (reason: string) => void, note: (text: string) => void) => Promise<void>,
 ): Promise<void> {
   const feature: FeatureConfig<K> = config[id]
   if (!feature.enabled || receipts.standing(id).kind !== 'running') return
   try {
-    await start(feature, (note) => receipts.fellBack(id, note))
+    await start(
+      feature,
+      (reason) => receipts.fellBack(id, reason),
+      (text) => receipts.note(id, text),
+    )
   } catch (error) {
     receipts.failed(id, 'at session start: ' + oneLine(error))
   }

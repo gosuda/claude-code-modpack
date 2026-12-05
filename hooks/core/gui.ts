@@ -1,7 +1,8 @@
 import type { EngineInterface, On, PluginOptions, PluginState } from 'claude-code'
 import * as v from '../vendor/valibot/index.mjs'
-import { JUDGE_ORIGINS, refusal, type ModpackConfig, type ParseResult } from './config'
+import { JUDGE_ORIGINS, refusal, type Issue, type ModpackConfig, type ParseResult } from './config'
 import { FEATURES, GROUPS, PLUGIN, SECRET_KEYS, type OptionKey, type SecretKey } from './features'
+import { hiddenTools, type FeatureModules } from './install'
 import type { Receipts, Standing } from './receipts'
 import { startFeatures } from './start'
 
@@ -34,21 +35,56 @@ function rowsShown(config: ModpackConfig): ReadonlyMap<string, boolean> {
   return shown
 }
 
-/** Registers the /config hooks, the hiding of tools whose feature is not running, and /modpack. */
-export function gui(on: On, options: PluginOptions, parsed: ParseResult, hiddenTools: ReadonlySet<string>, receipts: Receipts): void {
+/** The toast at session start, and at each reload, while options have problems. */
+function problemsToast(count: number): string {
+  const what = count === 1 ? '1 option problem. It uses' : count + ' option problems. Each uses'
+  return PLUGIN + ': ' + what + ' its default. Run /modpack.'
+}
+
+/**
+ * The label and description of a row whose saved value parse refused. The
+ * menu shows the saved value, so both say what runs instead. The label carries
+ * it too, because the menu of Claude Code 2.1.337 draws the manifest's
+ * description, not this one (docs/spikes.md S4d).
+ */
+function refusedRow(label: string, issue: Issue): { readonly label: string; readonly description: string } {
+  const value = issue.fallback === '' ? null : typeof issue.fallback === 'string' ? JSON.stringify(issue.fallback) : String(issue.fallback)
+  return {
+    label: label + ' (refused, using ' + (value ?? 'the default') + ')',
+    description: 'Saved value refused: ' + issue.message + '. Using the default' + (value === null ? '' : ', ' + value) + '.',
+  }
+}
+
+/**
+ * Registers the /config hooks, the hiding of tools whose feature is not
+ * running, and /modpack.
+ *
+ * /plugin configure saves values without config.set (docs/spikes.md S4d). A
+ * row whose saved value parse refused shows, marked as refused, even while its
+ * feature is off, and session start toasts the count of option problems.
+ */
+export function gui(on: On, options: PluginOptions, parsed: ParseResult, modules: FeatureModules, receipts: Receipts): void {
   const shown = rowsShown(parsed.config)
+  const refused = new Map<string, Issue>(parsed.issues.map((issue) => [issue.key, issue]))
+  const declaresTools = FEATURES.some(({ id }) => (modules[id]?.tools.length ?? 0) > 0)
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     $.ui.invalidate('config.describe')
+    if (parsed.issues.length > 0) $.ui.toast(problemsToast(parsed.issues.length))
     await $.command.register({ name: 'modpack', description: 'Show which cc-modpack features run, and what each fell back on.' })
     await startFeatures($, parsed.config, receipts)
+    // A start that failed hides its tools, and the engine may have asked for the list already.
+    if (declaresTools) $.ui.invalidate('tool.list')
     return started
   })
 
   on('config.describe', { key: ROW_KEYS }, async ($, e, next) => {
+    const field = e.key.slice(ROW.length)
+    const issue = refused.get(field)
+    if (issue !== undefined) return next({ ...e, ...refusedRow(e.label, issue) })
     const row = await next(e)
-    return shown.get(e.key.slice(ROW.length)) === false ? { ...row, isHidden: true } : row
+    return shown.get(field) === false ? { ...row, isHidden: true } : row
   })
 
   on('config.set', { key: ROW_KEYS }, ($, e, next) => {
@@ -59,11 +95,12 @@ export function gui(on: On, options: PluginOptions, parsed: ParseResult, hiddenT
   }).catch(($, e, next) => (next.called ? next(e) : { deny: 'cc-modpack could not check this value, so it was not saved' }))
 
   // A switch-off reload keeps a registered tool listed (docs/spikes.md S4e); dropping it here removes it.
-  const hidden = new Set([...hiddenTools].map((tool) => 'mcp__' + PLUGIN + '__' + tool))
-  if (hidden.size > 0) {
+  if (declaresTools) {
     on('tool.list', async ($, e, next) => {
       const listed = await next(e)
-      return listed.value === undefined ? listed : { value: listed.value.filter((tool) => !hidden.has(tool.name)) }
+      if (listed.value === undefined) return listed
+      const hidden = new Set([...hiddenTools(parsed.config, modules, receipts)].map((tool) => 'mcp__' + PLUGIN + '__' + tool))
+      return { value: listed.value.filter((tool) => !hidden.has(tool.name)) }
     }).catch(($, e, next) => next(e))
   }
 
@@ -77,9 +114,10 @@ function featureRow(isOn: boolean, standing: Standing): string {
   if (!isOn) return 'off'
   switch (standing.kind) {
     case 'running': {
-      if (standing.fallbacks.length === 0) return 'on'
+      const head = standing.note === null ? 'on' : 'on: ' + standing.note
+      if (standing.fallbacks.length === 0) return head
       const more = standing.dropped > 0 ? ' (and ' + standing.dropped + ' later notes)' : ''
-      return 'on, fell back: ' + standing.fallbacks.join('; ') + more
+      return head + ', fell back: ' + standing.fallbacks.join('; ') + more
     }
     case 'not-built':
       return 'on, not built yet'

@@ -1,6 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, mock, test, type Engine } from 'claude-code/testing'
-import { callKey, canonical, LoopGuard, MAX_AGENTS, MAX_KEYS, refusal } from '../hooks/features/loop-guard.lib'
+import { callKey, canonical, LoopGuard, MAX_AGENTS, MAX_DEPTH, MAX_KEYS, refusal, TooDeep } from '../hooks/features/loop-guard.lib'
 
 const MARKER = 'loop-marker-7f3a'
 const REASON = refusal('Bash', 4)
@@ -30,6 +30,13 @@ async function repeat($: Engine, times: number, command: string, agentId?: strin
 }
 
 const ran4 = ['ran', 'ran', 'ran', 'ran'] as const
+
+/** A leaf inside `depth` arrays. */
+function nested(depth: number): unknown {
+  let value: unknown = 'leaf'
+  for (let n = 0; n < depth; n += 1) value = [value]
+  return value
+}
 
 test('off: the loop guard registers nothing, so every repeat runs', { options: { loop_guard_limit: 1 } }, async ($, on) => {
   const ran = bottom(on)
@@ -113,11 +120,9 @@ test('a check that fails lets the call run and leaves a receipt in /modpack', { 
   const ran = bottom(on)
   mock.env(on, {})
   on('settings.read', () => ({ value: {} }))
-  // Nested past the stack the canonical form recurses on.
-  let deep: unknown = 'leaf'
-  for (let n = 0; n < 27900; n += 1) deep = [deep]
-  expect((await $.tool.call({ tool: 'mcp__lab__run', deep })).deny).toBe(undefined)
-  expect(ran).toEqual(['mcp__lab__run'])
+  // Workflow passes its args to the script verbatim, so a model can nest them past MAX_DEPTH.
+  expect((await $.tool.call({ tool: 'Workflow', args: nested(MAX_DEPTH + 1) })).deny).toBe(undefined)
+  expect(ran).toEqual(['Workflow'])
   const status = await $.command.run({
     command: 'modpack',
     args: '',
@@ -129,6 +134,12 @@ test('a check that fails lets the call run and leaves a receipt in /modpack', { 
 
 test('canonical sorts keys at every depth and drops undefined fields', () => {
   expect(canonical({ b: 1, a: [{ d: 2, c: 'x' }, null], u: undefined, é: true })).toBe('{"a":[{"c":"x","d":2},null],"b":1,"é":true}')
+})
+
+test('canonical nests MAX_DEPTH objects and arrays, and refuses one more with TooDeep', () => {
+  expect(canonical(nested(MAX_DEPTH))).toBe('['.repeat(MAX_DEPTH) + '"leaf"' + ']'.repeat(MAX_DEPTH))
+  expect(() => canonical(nested(MAX_DEPTH + 1))).toThrow(TooDeep)
+  expect(() => canonical({ a: nested(MAX_DEPTH) })).toThrow(TooDeep)
 })
 
 test('callKey keys the tool and its arguments, never the envelope or a label', () => {

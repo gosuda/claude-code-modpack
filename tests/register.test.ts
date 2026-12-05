@@ -1,7 +1,9 @@
-import { expect, mock, test, type Engine } from 'claude-code/testing'
+import type { On } from 'claude-code'
+import { expect, mock, test, type Engine, type Plugin } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
 import { FEATURES } from '../hooks/core/features'
-import { install, type FeatureModules } from '../hooks/core/install'
+import { gui } from '../hooks/core/gui'
+import { hiddenTools, install, type FeatureModules } from '../hooks/core/install'
 import { Outbound } from '../hooks/core/outbound'
 import { Receipts } from '../hooks/core/receipts'
 import { startOne } from '../hooks/core/start'
@@ -18,41 +20,37 @@ test('install: an off feature registers nothing, an on one its hook and the load
   const receipts = new Receipts()
   const outbound = new Outbound({})
   const { config } = parse({ stop_gate: true, secret_masking: true, loop_guard: true })
-  const hiddenTools = install(
-    config,
-    {
-      secret_masking: {
-        tools: ['fake_mask'],
-        install: () => {
-          throw new Error('fake failure\n  on two lines')
-        },
-      },
-      loop_guard: {
-        tools: ['fake_loop'],
-        install: (settings, fellBack, gate) => {
-          if (gate !== outbound) throw new Error('not the load gate')
-          on('command.run', { command: 'fake-loop-guard' }, () => ({ text: 'loop guard fake, limit ' + settings.limit }))
-          fellBack('fake fallback')
-        },
-      },
-      diagrams: {
-        tools: ['fake_draw'],
-        install: () => {
-          on('command.run', { command: 'fake-diagrams' }, () => ({ text: 'diagrams fake' }))
-        },
+  const modules: FeatureModules = {
+    secret_masking: {
+      tools: ['fake_mask'],
+      install: () => {
+        throw new Error('fake failure\n  on two lines')
       },
     },
-    receipts,
-    outbound,
-  )
+    loop_guard: {
+      tools: ['fake_loop'],
+      install: (settings, fellBack, gate) => {
+        if (gate !== outbound) throw new Error('not the load gate')
+        on('command.run', { command: 'fake-loop-guard' }, () => ({ text: 'loop guard fake, limit ' + settings.limit }))
+        fellBack('fake fallback')
+      },
+    },
+    diagrams: {
+      tools: ['fake_draw'],
+      install: () => {
+        on('command.run', { command: 'fake-diagrams' }, () => ({ text: 'diagrams fake' }))
+      },
+    },
+  }
+  install(config, modules, receipts, outbound)
   on('command.run', ($$, e) => ({ text: 'unhooked ' + e.command }))
 
   expect((await run($, 'fake-loop-guard')).text).toBe('loop guard fake, limit 4')
   expect((await run($, 'fake-diagrams')).text).toBe('unhooked fake-diagrams')
   expect(receipts.standing('secret_masking')).toEqual({ kind: 'failed', reason: 'fake failure on two lines' })
-  expect(receipts.standing('loop_guard')).toEqual({ kind: 'running', fallbacks: ['fake fallback'], dropped: 0 })
+  expect(receipts.standing('loop_guard')).toEqual({ kind: 'running', note: null, fallbacks: ['fake fallback'], dropped: 0 })
   expect(receipts.standing('stop_gate')).toEqual({ kind: 'not-built' })
-  expect([...hiddenTools].sort()).toEqual(['fake_draw', 'fake_mask'])
+  expect([...hiddenTools(config, modules, receipts)].sort()).toEqual(['fake_draw', 'fake_mask'])
 })
 
 test('features install in table order, so Secret masking installs last and its unmask runs innermost', () => {
@@ -65,7 +63,7 @@ test('features install in table order, so Secret masking installs last and its u
   expect(order[order.length - 1]).toBe('secret_masking')
 })
 
-test('startOne starts only a running feature, and a throw or a fallback leaves a receipt', async () => {
+test('startOne starts only a running feature, and a throw, a fallback or a note leaves a receipt', async () => {
   const receipts = new Receipts()
   const { config } = parse({ loop_guard: true, diagrams: true, privacy: true })
   receipts.failed('privacy', 'install broke')
@@ -76,15 +74,17 @@ test('startOne starts only a running feature, and a throw or a fallback leaves a
   await startOne(config, receipts, 'privacy', async () => {
     started.push('privacy')
   })
-  await startOne(config, receipts, 'loop_guard', async (settings, fellBack) => {
+  await startOne(config, receipts, 'loop_guard', async (settings, fellBack, note) => {
     started.push('loop_guard ' + settings.limit)
+    note('first note')
     fellBack('fake fallback')
+    note('fake\nnote')
   })
   await startOne(config, receipts, 'diagrams', () => {
     throw new Error('register\nrefused')
   })
   expect(started).toEqual(['loop_guard 4'])
-  expect(receipts.standing('loop_guard')).toEqual({ kind: 'running', fallbacks: ['fake fallback'], dropped: 0 })
+  expect(receipts.standing('loop_guard')).toEqual({ kind: 'running', note: 'fake note', fallbacks: ['fake fallback'], dropped: 0 })
   expect(receipts.standing('diagrams')).toEqual({ kind: 'failed', reason: 'at session start: register refused' })
   expect(receipts.standing('privacy')).toEqual({ kind: 'failed', reason: 'install broke' })
 })
@@ -96,6 +96,104 @@ test('receipts keep eight distinct one-line notes and count the rest', () => {
   const standing = receipts.standing('loop_guard')
   expect(standing.kind === 'running' && [standing.fallbacks.length, standing.fallbacks[7], standing.dropped]).toEqual([8, 'note 7', 2])
 })
+
+// What a session start reaches beneath the pack, with each toast and invalidation it raises recorded.
+function sessionFloor(on: On): { readonly toasts: string[]; readonly invalidated: string[] } {
+  const raised = { toasts: [] as string[], invalidated: [] as string[] }
+  on('session.start', ($$, e) => ({ cwd: e.cwd }))
+  on('command.register', ($$, e) => ({ value: { command: e.name } }))
+  on('ui.toast', ($$, e) => {
+    raised.toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.invalidate', ($$, e) => {
+    raised.invalidated.push(e.event)
+    return { value: undefined }
+  })
+  return raised
+}
+const startSession = ($: Engine) => $.session.start({ cwd: '/tmp/modpack-test', surface: null, isInteractive: false })
+// The test's $ has no tool.list, and a test's own hooks may make no call, so a plugin beside the pack asks for the list.
+const LISTER: Plugin = {
+  name: 'lister',
+  register(on) {
+    on('command.run', { command: 'list-tools' }, async ($) => ({ text: (await $.tool.list()).map((tool) => tool.name).join(',') }))
+  },
+}
+
+test('the tool list hides the tools of a feature that is off or failed, read each time, so a start failure hides them too', { plugins: [LISTER] }, async ($, on) => {
+  const parsed = parse({ loop_guard: true, diagrams: true })
+  const receipts = new Receipts()
+  const modules: FeatureModules = {
+    loop_guard: { tools: ['fake_loop'], install: () => {} },
+    diagrams: { tools: ['fake_draw'], install: () => {} },
+    ask_model: { tools: ['fake_ask'], install: () => {} },
+  }
+  install(parsed.config, modules, receipts, new Outbound({}))
+  gui(on, {}, parsed, modules, receipts)
+  const names = ['mcp__cc-modpack__fake_loop', 'mcp__cc-modpack__fake_draw', 'mcp__cc-modpack__fake_ask', 'Bash']
+  on('tool.list', {}, () => ({ value: names.map((name) => ({ name, description: name, mcp: name !== 'Bash' })) }))
+  const listed = async (): Promise<readonly string[]> => ((await run($, 'list-tools')).text ?? '').split(',')
+
+  expect(await listed()).toEqual(['mcp__cc-modpack__fake_loop', 'mcp__cc-modpack__fake_draw', 'Bash'])
+  await startOne(parsed.config, receipts, 'diagrams', () => {
+    throw new Error('register refused')
+  })
+  expect(await listed()).toEqual(['mcp__cc-modpack__fake_loop', 'Bash'])
+})
+
+test('with no feature declaring a tool, session start leaves the tool list alone', async ($, on) => {
+  const raised = sessionFloor(on)
+  await startSession($)
+  expect(raised.invalidated).toEqual(['config.describe'])
+})
+
+test('session start toasts the count of option problems, at each load', { options: { judge_base_url: 'http://bad.example', loop_guard_limit: 0 } }, async ($, on) => {
+  const raised = sessionFloor(on)
+  await startSession($)
+  expect(raised.toasts).toEqual(['cc-modpack: 2 option problems. Each uses its default. Run /modpack.'])
+})
+
+test('one option problem gets its own wording', { options: { typesafe_key: MARKER + ' has spaces' } }, async ($, on) => {
+  const raised = sessionFloor(on)
+  await startSession($)
+  expect(raised.toasts).toEqual(['cc-modpack: 1 option problem. It uses its default. Run /modpack.'])
+})
+
+test('with no option problems, session start shows no toast', { options: { loop_guard: true } }, async ($, on) => {
+  const raised = sessionFloor(on)
+  await startSession($)
+  expect(raised.toasts).toEqual([])
+})
+
+const describeRow = ($: Engine, key: string) =>
+  $.config.describe({ key, label: key, description: 'help', isHidden: false, provider: { plugin: 'engine', tier: 'core' } })
+
+test(
+  'a row whose saved value was refused shows, even while its feature is off, marked in its label, with the reason and the default in use',
+  { options: { judge_base_url: 'http://bad.example', loop_guard_limit: 0, judge_model: 'jev 1' } },
+  async ($, on) => {
+    on('config.describe', ($$, e) => ({ label: e.label, description: e.description ?? '', isHidden: e.isHidden }))
+    // The kit's floor echoes the label it is handed, so the label is the row key with the mark the pack adds.
+    const refused = (key: string, mark: string, description: string) => ({ label: key + mark, description, isHidden: false })
+    expect(await describeRow($, 'cc-modpack.judge_base_url')).toEqual(
+      refused('cc-modpack.judge_base_url', ' (refused, using the default)', 'Saved value refused: must start with https://. Using the default.'),
+    )
+    expect(await describeRow($, 'cc-modpack.loop_guard_limit')).toEqual(
+      refused('cc-modpack.loop_guard_limit', ' (refused, using 4)', 'Saved value refused: must be a whole number from 1 to 100. Using the default, 4.'),
+    )
+    expect(await describeRow($, 'cc-modpack.judge_model')).toEqual(
+      refused(
+        'cc-modpack.judge_model',
+        ' (refused, using "jev-1.14.0")',
+        'Saved value refused: must be a model id: up to 128 letters, digits and . _ : / @ + -. Using the default, "jev-1.14.0".',
+      ),
+    )
+    // A sibling with no refused value stays hidden, and a shown row keeps its help.
+    expect(await describeRow($, 'cc-modpack.judge_backend')).toEqual({ label: 'cc-modpack.judge_backend', description: 'help', isHidden: true })
+    expect(await describeRow($, 'cc-modpack.loop_guard')).toEqual({ label: 'cc-modpack.loop_guard', description: 'help', isHidden: false })
+  },
+)
 
 test('config.set refuses a bad value on a pack row and lets every other row through', async ($, on) => {
   on('config.set', ($$, e) => ({ value: e.value }))

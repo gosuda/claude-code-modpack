@@ -1,6 +1,7 @@
-// The one table of features. plugin.json declares the same keys in this order:
-// each switch, then its own settings, then the settings of each group it is the
-// first to use. Secrets come last; they are never /config rows.
+// The one table of features. plugin.json declares the secrets first, since
+// /plugin configure lists fields in manifest order and keys are what it is for
+// (docs/spikes.md S4d); they are never /config rows. Then, in this order, each
+// switch, its own settings, and the settings of each group it is the first to use.
 //
 // Features install in this order, and the first hook registered runs outermost
 // (docs/spikes.md S10). Secret masking is the last row, so its unmask runs
