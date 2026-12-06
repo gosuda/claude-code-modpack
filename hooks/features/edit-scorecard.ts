@@ -3,7 +3,7 @@ import { review, type ReviewResult } from '../core/judge'
 import { notice } from '../core/judge.lib'
 import type { Enabled, FeatureContext } from '../core/install'
 import { oneLine } from '../core/receipts'
-import { card, changeOf, configFolder, EDIT_TOOLS, holdMs, isAdvice, isClaudeFile, Overrides, skipLine, TurnChanges, type Label } from './edit-scorecard.lib'
+import { card, changeOf, configFolder, EDIT_TOOLS, holdMs, isAdvice, isClaudeFile, callKey, Overrides, skipLine, TurnChanges, type Label } from './edit-scorecard.lib'
 
 /**
  * Reviews each change Edit, Write and NotebookEdit ask for, through the
@@ -38,12 +38,13 @@ export function installEditScorecard(on: On, settings: Enabled<'edit_scorecard'>
       if (result.deny === undefined && result.isError !== true) turns.add(e.agentId, change)
       return result
     }
-    if (overrides.take(change)) return next(e)
+    const key = callKey(e)
+    if (overrides.take(key)) return next(e)
     const pending = review($, judge, { route: 'write', file: change.file, text: change.text })
     const label: Label = { feature: 'Edit scorecard', target: change.file, when: { kind: 'in-time' } }
     const scored = await scoreOne($, pending, { ms: holdMs(next.budget.remainingMs), signal: next.signal }, label, e.agentId, fellBack, true)
     if (scored?.refused === true) {
-      overrides.add(change)
+      overrides.add(key)
       return { deny: scored.card }
     }
     const result = await next(e)

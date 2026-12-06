@@ -81,29 +81,36 @@ export function isClaudeFile(file: string, folder: string | null): boolean {
   return BOOKKEEPING.some((name) => isInside(path, lexicalJoin(folder, [name])))
 }
 
-/** The most refused changes kept for a retry; the oldest goes first. */
+/** The most refused calls kept for a retry; the oldest goes first. */
 export const MAX_OVERRIDES = 64
 
+// What a tool.call carries beside the call's own arguments, and differs from one call to the next.
+const PER_CALL: ReadonlySet<string> = new Set(['tool_use_id', 'requestMeta'])
+
+/** A call's identity for Overrides: the tool, every argument and the agent, keys sorted, never the call's own id. */
+export function callKey(call: Readonly<Record<string, unknown>>): string {
+  return JSON.stringify(Object.keys(call).filter((key) => !PER_CALL.has(key)).sort().map((key) => [key, call[key]]))
+}
+
 /**
- * The changes an ERROR refused. The same change asked for again goes through
- * once, unreviewed: the model read the card and chose to keep it.
+ * The calls an ERROR refused, by callKey. The same call made again goes
+ * through once, unreviewed: the model read the card and chose to keep it.
+ * Any other call, even one writing the same text, is reviewed.
  */
 export class Overrides {
   readonly #keys = new Set<string>()
 
-  add(change: Change): void {
-    this.#keys.add(keyOf(change))
+  add(key: string): void {
+    this.#keys.add(key)
     const oldest = this.#keys.values().next()
     if (this.#keys.size > MAX_OVERRIDES && oldest.done !== true) this.#keys.delete(oldest.value)
   }
 
-  /** Whether the change was refused before; a true answer uses up the retry. */
-  take(change: Change): boolean {
-    return this.#keys.delete(keyOf(change))
+  /** Whether the call was refused before; a true answer uses up the retry. */
+  take(key: string): boolean {
+    return this.#keys.delete(key)
   }
 }
-
-const keyOf = (change: Change): string => change.file + '\x00' + change.text
 
 /** One file's changes in a turn: their texts joined in order, and how many edits made them. */
 export type TurnFile = { readonly file: string; readonly text: string; readonly edits: number }

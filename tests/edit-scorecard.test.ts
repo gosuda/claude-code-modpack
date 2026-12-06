@@ -5,7 +5,7 @@ import { EnvKeys } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
 import { renderScorecard, riskOf, type Answers, type Verdict } from '../hooks/core/judge.lib'
 import { installEditScorecard } from '../hooks/features/edit-scorecard'
-import { ADVICE, card, changeOf, configFolder, holdMs, HOLD_MS, isClaudeFile, MARKS, MAX_OVERRIDES, Overrides, skipLine, TurnChanges, type Label } from '../hooks/features/edit-scorecard.lib'
+import { ADVICE, card, changeOf, configFolder, holdMs, HOLD_MS, isClaudeFile, MARKS, MAX_OVERRIDES, callKey, Overrides, skipLine, TurnChanges, type Label } from '../hooks/features/edit-scorecard.lib'
 import * as v from '../hooks/vendor/valibot/index.mjs'
 
 const KEY = 'ts-test-key-0123456789abcdef'
@@ -393,13 +393,33 @@ test('changeOf reads each call as the write route does, before it runs', () => {
   expect(changeOf({ ...cell, edit_mode: 'delete' })).toBe(null)
 })
 
-test('Overrides lets a refused change through once, and keeps at most MAX_OVERRIDES', () => {
+test('Overrides lets a refused call through once, and keeps at most MAX_OVERRIDES', () => {
   const overrides = new Overrides()
-  const change = (n: number) => ({ file: 'f', text: String(n), isWhole: true })
-  expect(overrides.take(change(0))).toBe(false)
-  for (let n = 0; n <= MAX_OVERRIDES; n += 1) overrides.add(change(n))
-  expect([overrides.take(change(0)), overrides.take(change(1)), overrides.take(change(1))]).toEqual([false, true, false])
-  expect(overrides.take({ file: 'g', text: String(MAX_OVERRIDES), isWhole: true })).toBe(false)
+  const key = (n: number) => callKey({ tool: 'Write', file_path: 'f', content: String(n) })
+  expect(overrides.take(key(0))).toBe(false)
+  for (let n = 0; n <= MAX_OVERRIDES; n += 1) overrides.add(key(n))
+  expect([overrides.take(key(0)), overrides.take(key(1)), overrides.take(key(1))]).toEqual([false, true, false])
+})
+
+test('callKey holds every argument and the agent, in any order, and never the call id', () => {
+  const cell = { tool: 'NotebookEdit', notebook_path: 'n.ipynb', new_source: 'x', cell_id: 'a', edit_mode: 'replace' }
+  expect(callKey({ ...cell, tool_use_id: 't1', requestMeta: { n: 1 } })).toBe(callKey({ edit_mode: 'replace', cell_id: 'a', new_source: 'x', notebook_path: 'n.ipynb', tool: 'NotebookEdit', tool_use_id: 't2' }))
+  expect(callKey({ ...cell, cell_id: 'b' })).not.toBe(callKey(cell))
+  expect(callKey({ ...cell, edit_mode: 'insert' })).not.toBe(callKey(cell))
+  expect(callKey({ ...cell, agentId: 'sub' })).not.toBe(callKey(cell))
+  const edit = { tool: 'Edit', file_path: 'a', old_string: 'o', new_string: 'n' }
+  expect(callKey({ ...edit, replace_all: true })).not.toBe(callKey(edit))
+})
+
+test('a refused NotebookEdit lets only itself through: the same text in another cell is reviewed and refused', { options: ON }, async ($, on) => {
+  floor(on)
+  const fake = judge(on)
+  const ran = tools(on)
+  const cell = (cell_id: string) => $.tool.call({ tool: 'NotebookEdit', notebook_path: '/w/n.ipynb', cell_id, new_source: 'DEFECT' })
+  expect((await cell('a')).deny).toBeDefined()
+  expect((await cell('b')).deny).toBeDefined()
+  expect(await cell('a')).toEqual(OK)
+  expect([ran, fake.judged.length]).toEqual([['NotebookEdit'], 2])
 })
 
 test('TurnChanges keeps each loop apart, a Write stands in for the changes before it, and take forgets', () => {
