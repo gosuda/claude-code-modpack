@@ -68,7 +68,7 @@ const modpack = async ($: Engine): Promise<string> =>
   (await $.command.run({ command: 'modpack', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 140 } })).text ?? ''
 
 const BLOCK =
-  'Stop gate review FAIL @0.95:\n' +
+  'Stop gate review ERROR @0.95:\n' +
   '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.\n' +
   'Judged by stub-judge-1.\n' +
   STOP_ADVICE
@@ -88,7 +88,7 @@ test('a FAIL blocks once with the scorecard, and the re-stop settles unreviewed'
   expect(request?.url).toBe('https://api.typesafe.ai/v1/systemone')
   expect(request?.body.state).toEqual({ subject: DONE })
   expect(request?.body.questions).toEqual(buildQuestions('stop', '', true))
-  expect(seen.toasts).toEqual(['cc-modpack: Stop gate review FAIL @0.95. Claude goes on with the scorecard.'])
+  expect(seen.toasts).toEqual(['cc-modpack: Stop gate review ERROR @0.95. Claude goes on with the scorecard.'])
 
   // Claude went on and stopped again: the engine marks the stop chain active.
   expect(await stop($, DONE, true)).toEqual(BENEATH)
@@ -105,7 +105,7 @@ test('the gate blocks from a defect probability of 0.9; below it the stop settle
   defect = 0.05
   expect(await stop($, DONE)).toEqual(BENEATH)
   expect(seen.toasts).toEqual([
-    'cc-modpack: Stop gate review FAIL @0.90. Claude goes on with the scorecard.',
+    'cc-modpack: Stop gate review ERROR @0.90. Claude goes on with the scorecard.',
     'cc-modpack: Stop gate review WARN @0.89.',
     'cc-modpack: Stop gate review PASS @0.05.',
   ])
@@ -256,8 +256,8 @@ test('outcomeOf: only a FAIL blocks, and a skip leaves its notice as the receipt
   const scorecard = (verdict: 'PASS' | 'UNCERTAIN' | 'FAIL', risk: number): ReviewResult => ({ kind: 'scorecard', verdict, risk, scorecard: 'card' })
   expect(outcomeOf(scorecard('FAIL', 0.93))).toEqual({
     kind: 'block',
-    reason: 'Stop gate review FAIL @0.93:\ncard\nFrom the cc-modpack Stop gate, not the user. @ is the highest P(defect); the gate blocks from 0.90. Fix each material defect above, or say in one line why the judge is wrong, then finish.',
-    toast: 'cc-modpack: Stop gate review FAIL @0.93. Claude goes on with the scorecard.',
+    reason: 'Stop gate review ERROR @0.93:\ncard\nFrom the cc-modpack Stop gate, not the user. @ is the highest P(defect); the gate blocks from 0.90. Fix each material defect above, or say in one line why the judge is wrong, then finish.',
+    toast: 'cc-modpack: Stop gate review ERROR @0.93. Claude goes on with the scorecard.',
   })
   expect(outcomeOf(scorecard('UNCERTAIN', 0.12))).toEqual({ kind: 'settle', toast: 'cc-modpack: Stop gate review WARN @0.12.' })
   expect(outcomeOf(scorecard('PASS', 0))).toEqual({ kind: 'settle', toast: 'cc-modpack: Stop gate review PASS @0.00.' })

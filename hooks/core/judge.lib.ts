@@ -53,11 +53,11 @@ const MATERIAL_DEFECT_AT = 0.5
 const LEVEL_NAMES: readonly [string, string, string] = ['material defect', 'concrete concern', 'no concern']
 
 /**
- * How a verdict reads. UNCERTAIN is the oracle's name for the band between
- * PASS and FAIL: a concern was found, not a doubt about the answer, so it
- * reads WARN.
+ * How a verdict reads wherever it is shown. The oracle's names stay inside:
+ * UNCERTAIN, the band between PASS and FAIL, means a concern was found, not a
+ * doubt about the answer, so it reads WARN; FAIL reads ERROR.
  */
-export const VERDICT_WORDS: { readonly [V in Verdict]: string } = { PASS: 'PASS', UNCERTAIN: 'WARN', FAIL: 'FAIL' }
+export const VERDICT_WORDS: { readonly [V in Verdict]: string } = { PASS: 'PASS', UNCERTAIN: 'WARN', FAIL: 'ERROR' }
 
 /** A review's risk as its cards print it: "@0.42". */
 export function scoreText(risk: number): string {

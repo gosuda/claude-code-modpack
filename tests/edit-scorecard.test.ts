@@ -410,13 +410,15 @@ test('TurnChanges keeps each loop apart, a Write stands in for the changes befor
 test('cards name the feature, the verdict with its score, the target and how they came; only a card the model reads ends in advice', () => {
   expect(card({ feature: 'Plan scorecard', target: '', when: { kind: 'in-time' } }, { verdict: 'PASS', risk: 0.04, scorecard: 'body' })).toBe('Plan scorecard ' + MARKS.PASS + ' @0.04:\nbody')
   expect(card({ feature: 'Edit scorecard', target: 'a', when: { kind: 'turn-end', edits: 1 } }, { verdict: 'UNCERTAIN', risk: 0.12, scorecard: 'b' })).toBe(
-    'Edit scorecard ~ WARN @0.12 [a] (turn end, 1 edit):\nb\nFrom the cc-modpack judge, not the user. @ is the highest P(defect): FAIL from 0.70, PASS below 0.30. Advisory: check each concern above, fix the real ones, and go on.',
+    'Edit scorecard ! WARN @0.12 [a] (turn end, 1 edit):\nb\nFrom the cc-modpack judge, not the user. @ is the highest P(defect): ERROR from 0.70, PASS below 0.30. Advisory: check each concern above, fix the real ones, and go on.',
   )
   expect(card({ feature: 'Edit scorecard', target: 'a', when: { kind: 'late' } }, { verdict: 'FAIL', risk: 0.825, scorecard: 'b' })).toBe(
     'Edit scorecard ' + MARKS.FAIL + ' @0.82 [a] (arrived late):\nb\n' + ADVICE.FAIL,
   )
   expect(skipLine({ feature: 'Plan scorecard', target: 'p.md', when: { kind: 'late' } }, 'why')).toBe('Plan scorecard [p.md] (arrived late): review skipped: why')
-  expect(MARKS).toEqual({ FAIL: String.fromCodePoint(0x26a0, 0xfe0f) + ' FAIL', UNCERTAIN: '~ WARN', PASS: String.fromCodePoint(0x2713) + ' PASS' })
+  expect(MARKS).toEqual({ FAIL: String.fromCodePoint(0x2717) + ' ERROR', UNCERTAIN: '! WARN', PASS: String.fromCodePoint(0x2713) + ' PASS' })
+  // Text symbols, never emoji: no presentation selector and no pictographic character.
+  for (const mark of Object.values(MARKS)) expect(mark).not.toMatch(/[\u{fe0f}\p{Extended_Pictographic}]/u)
 })
 
 test('holdMs keeps a second of the budget and never passes HOLD_MS', () => {

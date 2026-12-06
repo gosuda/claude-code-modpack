@@ -125,15 +125,15 @@ export class TurnChanges {
   }
 }
 
-/** The verdict marks. */
+/** The verdict marks: text symbols, never emoji, one cell wide in any terminal. */
 export const MARKS: { readonly [V in Verdict]: string } = {
-  FAIL: '\u{26a0}\u{fe0f} ' + VERDICT_WORDS.FAIL,
-  UNCERTAIN: '~ ' + VERDICT_WORDS.UNCERTAIN,
+  FAIL: '\u{2717} ' + VERDICT_WORDS.FAIL,
+  UNCERTAIN: '! ' + VERDICT_WORDS.UNCERTAIN,
   PASS: '\u{2713} ' + VERDICT_WORDS.PASS,
 }
 
 const SOURCE = 'From the cc-modpack judge, not the user.'
-const SCALE = `@ is the highest P(defect): FAIL from ${FAIL_AT.toFixed(2)}, PASS below ${PASS_BELOW.toFixed(2)}.`
+const SCALE = `@ is the highest P(defect): ${VERDICT_WORDS.FAIL} from ${FAIL_AT.toFixed(2)}, ${VERDICT_WORDS.PASS} below ${PASS_BELOW.toFixed(2)}.`
 
 /** The last line of a card the model reads: where it came from, how to read its score, and what to do. */
 export const ADVICE: { readonly [V in Exclude<Verdict, 'PASS'>]: string } = {
@@ -170,7 +170,7 @@ function head(label: Label, mark: string | null): string {
   return parts.filter((part) => part !== null).join(' ')
 }
 
-/** A verdict's card: its head line with the score, the scorecard, and on a FAIL or a WARN the advice the model reads. */
+/** A verdict's card: its head line with the score, the scorecard, and on an ERROR or a WARN the advice the model reads. */
 export function card(label: Label, { verdict, risk, scorecard }: Scored): string {
   const shown = `${head(label, MARKS[verdict] + ' ' + scoreText(risk))}:\n${scorecard}`
   return verdict === 'PASS' ? shown : shown + '\n' + ADVICE[verdict]
@@ -181,7 +181,7 @@ export function skipLine(label: Label, reason: string): string {
   return `${head(label, null)}: ${notice(reason)}`
 }
 
-/** Whether the model reads the card: on a FAIL or a WARN, as the reflector adds context only then. */
+/** Whether the model reads the card: on an ERROR or a WARN, as the reflector adds context only then. */
 export function isAdvice(verdict: Verdict): boolean {
   return verdict !== 'PASS'
 }
