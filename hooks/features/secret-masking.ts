@@ -1,7 +1,7 @@
 import type { EngineInterface, On, PromptComposeSection, ToolCallResult } from 'claude-code'
 import { PLUGIN } from '../core/features'
 import type { Enabled, FeatureContext, OwnKey } from '../core/install'
-import { readKeyVariable, type KeyVariable } from '../core/key-variable'
+import { readEnvKeys, type EnvKeys } from '../core/key-variable'
 import { oneLine } from '../core/receipts'
 import {
   FILE_TOOLS,
@@ -27,7 +27,7 @@ import {
   restoredFields,
   toolResultIds,
   withExports,
-  withVariableKey,
+  withEnvKeys,
   withheldBlocks,
   type Binding,
   type Detector,
@@ -65,7 +65,7 @@ const AGENT_NOTE =
  */
 type Load = {
   readonly ownKeys: readonly OwnKey[]
-  readonly keyVariable: KeyVariable
+  readonly env: EnvKeys
   readonly settings: Enabled<'secret_masking'>
   readonly fellBack: (note: string) => void
   readonly cut: Set<string>
@@ -91,7 +91,7 @@ let current: Load | null = null
 export function installSecretMasking(on: On, settings: Enabled<'secret_masking'>, fellBack: (note: string) => void, ctx: FeatureContext): void {
   const load: Load = {
     ownKeys: ctx.ownKeys,
-    keyVariable: ctx.keyVariable,
+    env: ctx.env,
     settings,
     fellBack,
     cut: new Set(),
@@ -310,13 +310,13 @@ async function readyMasker($: EngineInterface, load: Load): Promise<Masker> {
 async function openMasker($: EngineInterface, load: Load): Promise<Masker> {
   const leaving = [...load.leaving]
   load.leaving.clear()
-  const [key, shown, bound, read] = await Promise.all([
+  const [key, shown, bound] = await Promise.all([
     readKey($, load.fellBack),
     shownNames($, load.fellBack),
     boundNames($, load.fellBack),
-    readKeyVariable($, load.keyVariable),
+    readEnvKeys($, load.env),
   ])
-  const masker = new Masker(key, detectors(withVariableKey(load.ownKeys, read), load.settings.extraPatterns), load.settings, bound, shown)
+  const masker = new Masker(key, detectors(withEnvKeys(load.ownKeys, load.env.all), load.settings.extraPatterns), load.settings, bound, shown)
   const values = await Promise.all(bound.map(({ name }) => getName($, name).catch(() => undefined)))
   bound.forEach(({ name }, index) => {
     const value = values[index]
@@ -418,6 +418,12 @@ async function setName($: EngineInterface, name: string, value: string | undefin
   switch (name) {
     case 'CCMP_TYPESAFE_KEY_1': return (await $.env.set('CCMP_TYPESAFE_KEY_1', value)).deny
     case 'CCMP_JUDGE_KEY_VARIABLE_1': return (await $.env.set('CCMP_JUDGE_KEY_VARIABLE_1', value)).deny
+    case 'CCMP_TYPESAFE_API_KEY_1': return (await $.env.set('CCMP_TYPESAFE_API_KEY_1', value)).deny
+    case 'CCMP_OPENROUTER_API_KEY_1': return (await $.env.set('CCMP_OPENROUTER_API_KEY_1', value)).deny
+    case 'CCMP_MINIMAX_API_KEY_1': return (await $.env.set('CCMP_MINIMAX_API_KEY_1', value)).deny
+    case 'CCMP_MOONSHOT_API_KEY_1': return (await $.env.set('CCMP_MOONSHOT_API_KEY_1', value)).deny
+    case 'CCMP_ZAI_API_KEY_1': return (await $.env.set('CCMP_ZAI_API_KEY_1', value)).deny
+    case 'CCMP_DEEPSEEK_API_KEY_1': return (await $.env.set('CCMP_DEEPSEEK_API_KEY_1', value)).deny
     case 'CCMP_OPENROUTER_KEY_1': return (await $.env.set('CCMP_OPENROUTER_KEY_1', value)).deny
     case 'CCMP_MINIMAX_KEY_1': return (await $.env.set('CCMP_MINIMAX_KEY_1', value)).deny
     case 'CCMP_MOONSHOT_KEY_1': return (await $.env.set('CCMP_MOONSHOT_KEY_1', value)).deny
@@ -492,6 +498,12 @@ async function getName($: EngineInterface, name: string): Promise<string | undef
   switch (name) {
     case 'CCMP_TYPESAFE_KEY_1': return $.env.get('CCMP_TYPESAFE_KEY_1')
     case 'CCMP_JUDGE_KEY_VARIABLE_1': return $.env.get('CCMP_JUDGE_KEY_VARIABLE_1')
+    case 'CCMP_TYPESAFE_API_KEY_1': return $.env.get('CCMP_TYPESAFE_API_KEY_1')
+    case 'CCMP_OPENROUTER_API_KEY_1': return $.env.get('CCMP_OPENROUTER_API_KEY_1')
+    case 'CCMP_MINIMAX_API_KEY_1': return $.env.get('CCMP_MINIMAX_API_KEY_1')
+    case 'CCMP_MOONSHOT_API_KEY_1': return $.env.get('CCMP_MOONSHOT_API_KEY_1')
+    case 'CCMP_ZAI_API_KEY_1': return $.env.get('CCMP_ZAI_API_KEY_1')
+    case 'CCMP_DEEPSEEK_API_KEY_1': return $.env.get('CCMP_DEEPSEEK_API_KEY_1')
     case 'CCMP_OPENROUTER_KEY_1': return $.env.get('CCMP_OPENROUTER_KEY_1')
     case 'CCMP_MINIMAX_KEY_1': return $.env.get('CCMP_MINIMAX_KEY_1')
     case 'CCMP_MOONSHOT_KEY_1': return $.env.get('CCMP_MOONSHOT_KEY_1')

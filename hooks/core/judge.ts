@@ -17,7 +17,7 @@ import {
   type Subject,
   type Verdict,
 } from './judge.lib'
-import { readKeyVariable, type KeyVariable, type ProcessHost } from './key-variable'
+import { JUDGE_KEY_FIELDS, KEY_VARIABLES, readEnvKeys, type EnvKeys, type ProcessHost } from './key-variable'
 import type { Outbound } from './outbound'
 import { oneLine, type Receipts } from './receipts'
 
@@ -91,7 +91,7 @@ const RefusalReply = v.object({ type: v.literal('refusal') })
  */
 export class JudgeClient {
   readonly settings: Judge
-  readonly variable: KeyVariable
+  readonly env: EnvKeys
   readonly outbound: Outbound
   readonly #fellBack: (note: string) => void
   readonly #waiting: (() => void)[] = []
@@ -99,25 +99,28 @@ export class JudgeClient {
   #stopCause: string | null = null
   #isKeyNoted = false
 
-  constructor(settings: Judge, variable: KeyVariable, outbound: Outbound, fellBack: (note: string) => void) {
+  constructor(settings: Judge, env: EnvKeys, outbound: Outbound, fellBack: (note: string) => void) {
     this.settings = settings
-    this.variable = variable
+    this.env = env
     this.outbound = outbound
     this.#fellBack = fellBack
   }
 
-  /** The key in use: the variable's once it gave one, else the key field's. */
+  /** The key in use, first found: the judge key variable's, the backend's own variable's, the key field's. */
   get key(): Secret | null {
-    return this.variable.key ?? this.settings.key
+    return this.env.judge.key ?? this.env.key(JUDGE_KEY_FIELDS[this.settings.backend]) ?? this.settings.key
   }
 
-  /** The key to send, or why nothing may be sent: the judge stopped, or no usable key is set. Call it after readKeyVariable. */
+  /** The key to send, or why nothing may be sent: the judge stopped, or no usable key is set. Call it after readEnvKeys. */
   admit(): { readonly key: string } | { readonly cause: string } {
     if (this.#stopCause !== null) return { cause: this.#stopCause }
     const { key } = this
     if (key !== null) return { key: key.reveal() }
-    const { name } = this.variable
-    return { cause: `no usable ${KEY_NAMES[this.settings.backend]} key is set` + (name === null ? '' : `, and $${name} gave none`) }
+    const { name } = this.env.judge
+    const own = KEY_VARIABLES[JUDGE_KEY_FIELDS[this.settings.backend]]
+    return {
+      cause: `no usable ${KEY_NAMES[this.settings.backend]} key is set` + (name === null ? '' : `, and $${name} gave none`) + `; run /modpack keys, or set ${own}`,
+    }
   }
 
   /** Stops the judge for the rest of the load. The first stop leaves a receipt. */
@@ -129,7 +132,7 @@ export class JudgeClient {
 
   /** Leaves a receipt, once per load, when the variable named could not be used. */
   noteKeyRead(): void {
-    const { read } = this.variable
+    const { read } = this.env.judge
     if (this.#isKeyNoted || read?.kind !== 'failed') return
     this.#isKeyNoted = true
     this.#fellBack(read.reason + ', so the judge uses its key field')
@@ -157,12 +160,12 @@ export class JudgeClient {
  * is OpenRouter, each such feature's /modpack line says it is unchecked; a
  * stop after HTTP 401 or 403 leaves a receipt on each.
  */
-export function judgeFor(config: ModpackConfig, variable: KeyVariable, outbound: Outbound, receipts: Receipts): JudgeClient | null {
+export function judgeFor(config: ModpackConfig, env: EnvKeys, outbound: Outbound, receipts: Receipts): JudgeClient | null {
   const users = judgeUsers(config)
   const settings = judgeSettings(config)
   if (settings === null) return null
   if (settings.backend === 'openrouter') for (const id of users) receipts.note(id, OPENROUTER_UNCHECKED)
-  return new JudgeClient(settings, variable, outbound, (note) => {
+  return new JudgeClient(settings, env, outbound, (note) => {
     for (const id of users) receipts.fellBack(id, note)
   })
 }
@@ -193,7 +196,7 @@ export function judgeSettings(config: ModpackConfig): Judge | null {
 export async function ask($: Host, judge: JudgeClient, state: { readonly [key: string]: string }, questions: Questions): Promise<AskResult> {
   try {
     const deadline = (await $.clock.now()) + DEADLINE_MS
-    await readKeyVariable($, judge.variable)
+    await readEnvKeys($, judge.env)
     judge.noteKeyRead()
     const admitted = judge.admit()
     if ('cause' in admitted) return { kind: 'unavailable', reason: admitted.cause }
@@ -221,7 +224,7 @@ export async function ask($: Host, judge: JudgeClient, state: { readonly [key: s
 export async function review($: Host, judge: JudgeClient, subject: Subject): Promise<ReviewResult> {
   try {
     const deadline = (await $.clock.now()) + DEADLINE_MS
-    await readKeyVariable($, judge.variable)
+    await readEnvKeys($, judge.env)
     judge.noteKeyRead()
     const admitted = judge.admit()
     if ('cause' in admitted) return { kind: 'skipped', reason: admitted.cause }

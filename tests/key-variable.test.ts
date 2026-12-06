@@ -2,10 +2,10 @@ import type { HttpInit, HttpResponse, ProcessRunResult } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
 import { ask, judgeFor, judgeSettings, type Host } from '../hooks/core/judge'
-import { KeyVariable, readKeyVariable, type ProcessHost } from '../hooks/core/key-variable'
+import { EnvKeys, JUDGE_KEY_FIELDS, KeyVariable, readEnvKeys, readKeyVariable, type ProcessHost } from '../hooks/core/key-variable'
 import { Receipts } from '../hooks/core/receipts'
 import { Outbound } from '../hooks/core/outbound'
-import { withVariableKey } from '../hooks/features/secret-masking.lib'
+import { withEnvKeys } from '../hooks/features/secret-masking.lib'
 
 // Fake keys, made at random when the tests run, so no file holds a key-shaped value.
 const fakeKey = (prefix: string): string => prefix + Array.from({ length: 32 }, () => Math.floor(Math.random() * 36).toString(36)).join('')
@@ -45,7 +45,6 @@ test('judge_key_variable takes a variable name or nothing, and refuses anything 
     expect(judgeOf(bad), bad).toEqual({ variable: null, issues: ['judge_key_variable'] })
   }
 })
-
 test('no name reads nothing', async () => {
   const { $, argvs } = host({})
   const variable = new KeyVariable(null)
@@ -94,32 +93,63 @@ test('a read that fails, or a value that is no usable key, gives the cause and n
   expect(spaced).toEqual({ kind: 'failed', reason: '$K is not a usable key: use printable ASCII with no spaces' })
 })
 
-test("the outbound gate and Secret masking take the variable's key as an own key once it is read", async () => {
-  const variable = new KeyVariable('JUDGE_KEY')
-  const outbound = new Outbound({}, variable)
+/** A host whose printenv answers from `values`: a name not in it is unset. */
+function envHost(values: Readonly<Record<string, string>>): { readonly $: ProcessHost; readonly names: string[] } {
+  const names: string[] = []
+  return {
+    names,
+    $: {
+      process: {
+        run: async (argv) => {
+          const name = argv[1] ?? ''
+          names.push(name)
+          const value = values[name]
+          return value === undefined ? ran(1, '') : ran(0, value + '\n')
+        },
+      },
+    },
+  }
+}
+
+test("the outbound gate and Secret masking take each variable's key as an own key once it is read", async () => {
+  const env = new EnvKeys(['typesafe_key', 'minimax_key'], 'JUDGE_KEY')
+  const outbound = new Outbound({}, env)
+  const minimax = fakeKey('mm.')
   expect(outbound.redact('key ' + KEY)).toBe('key ' + KEY)
-  const read = await readKeyVariable(host({ printenv: ran(0, KEY + '\n') }).$, variable)
+  await readEnvKeys(envHost({ JUDGE_KEY: KEY, MINIMAX_API_KEY: minimax }).$, env)
   expect(outbound.redact('key ' + KEY + '.')).toBe('key ' + redacted('JUDGE_KEY_VARIABLE') + '.')
+  expect(outbound.redact(minimax)).toBe(redacted('MINIMAX_API_KEY'))
   const own = [{ label: 'TYPESAFE_KEY', value: 'short' }]
-  expect(withVariableKey(own, read)).toEqual([{ label: 'JUDGE_KEY_VARIABLE', value: KEY }, ...own])
-  expect(withVariableKey(own, { kind: 'unset' })).toBe(own)
+  expect(withEnvKeys(own, env.all)).toEqual([{ label: 'MINIMAX_API_KEY', value: minimax }, { label: 'JUDGE_KEY_VARIABLE', value: KEY }, ...own].sort((a, b) => b.value.length - a.value.length))
+  expect(withEnvKeys(own, new EnvKeys(['typesafe_key'], null).all)).toBe(own)
 })
 
-// --- The judge with a key variable.
+test('only the key fields in use have their variables read, each once per load', async () => {
+  const env = new EnvKeys(['typesafe_key', 'zai_key'], null)
+  const { $, names } = envHost({})
+  await readEnvKeys($, env)
+  await readEnvKeys($, env)
+  expect(names.sort()).toEqual(['TYPESAFE_API_KEY', 'ZAI_API_KEY'])
+  expect(env.variable('deepseek_key')).toBeNull()
+  expect(env.key('typesafe_key')).toBeNull()
+})
+
+// --- The judge with its variables.
 
 const QUESTIONS = { q: { type: 'noul', instructions: 'Is it x?' } } as const
 const answered = (): HttpResponse => ({ status: 200, ok: true, headers: {}, text: JSON.stringify({ answers: { q: { type: 'noul', noul: 0.1 } }, model: 'jev-1.14.0' }) })
 
-/** One judge with the options and the variable's answer, the receipts, and each Authorization header it sent. */
-function judged(options: Record<string, unknown>, printenv: ProcessRunResult) {
+/** One judge with the options and the environment, the receipts, and each Authorization header it sent. */
+function judged(options: Record<string, unknown>, values: Readonly<Record<string, string>>) {
   const { config } = parse({ stop_gate: true, ...options })
-  const variable = new KeyVariable(judgeSettings(config)?.keyVariable ?? null)
+  const settings = judgeSettings(config)
+  const env = new EnvKeys(settings === null ? [] : [JUDGE_KEY_FIELDS[settings.backend]], settings?.keyVariable ?? null)
   const receipts = new Receipts()
-  const judge = judgeFor(config, variable, new Outbound(options, variable), receipts)
+  const judge = judgeFor(config, env, new Outbound(options, env), receipts)
   if (judge === null) throw new Error('no judge')
   const sent: string[] = []
   const $: Host = {
-    ...host({ printenv }).$,
+    ...envHost(values).$,
     http: {
       fetch: async (url: string, init?: HttpInit) => {
         const headers: Record<string, string> = { ...(init?.headers ?? {}) }
@@ -132,20 +162,31 @@ function judged(options: Record<string, unknown>, printenv: ProcessRunResult) {
   return { $, judge, receipts, sent }
 }
 
-test("the variable's key wins over the key field, and an unset variable leaves the key field's", async () => {
-  const both = judged({ typesafe_key: FIELD_KEY, judge_key_variable: 'JUDGE_KEY' }, ran(0, KEY + '\n'))
-  expect((await ask(both.$, both.judge, { s: 'x' }, QUESTIONS)).kind).toBe('answered')
-  expect(both.sent).toEqual(['Bearer ' + KEY])
-  expect(both.judge.key?.reveal()).toBe(KEY)
-  const unset = judged({ typesafe_key: FIELD_KEY, judge_key_variable: 'JUDGE_KEY' }, ran(1, ''))
-  expect((await ask(unset.$, unset.judge, { s: 'x' }, QUESTIONS)).kind).toBe('answered')
-  expect(unset.sent).toEqual(['Bearer ' + FIELD_KEY])
-  expect(unset.receipts.standing('stop_gate')).toEqual({ kind: 'running', note: null, fallbacks: [], dropped: 0 })
+test('the judge key variable wins, then the backend\'s own variable, then the key field', async () => {
+  const own = fakeKey('ts3.')
+  const cases: [Record<string, string>, string][] = [
+    [{ JUDGE_KEY: KEY, TYPESAFE_API_KEY: own }, KEY],
+    [{ TYPESAFE_API_KEY: own }, own],
+    [{}, FIELD_KEY],
+  ]
+  for (const [values, expected] of cases) {
+    const { $, judge, sent, receipts } = judged({ typesafe_key: FIELD_KEY, judge_key_variable: 'JUDGE_KEY' }, values)
+    expect((await ask($, judge, { s: 'x' }, QUESTIONS)).kind).toBe('answered')
+    expect(sent).toEqual(['Bearer ' + expected])
+    expect(receipts.standing('stop_gate')).toEqual({ kind: 'running', note: null, fallbacks: [], dropped: 0 })
+  }
+})
+
+test('the openrouter backend reads OPENROUTER_API_KEY, never TYPESAFE_API_KEY', async () => {
+  const own = fakeKey('or.')
+  const { $, judge, sent } = judged({ judge_backend: 'openrouter' }, { TYPESAFE_API_KEY: KEY, OPENROUTER_API_KEY: own })
+  await ask($, judge, { s: 'x' }, QUESTIONS)
+  expect(sent).toEqual(['Bearer ' + own])
 })
 
 test('a variable that gives no usable key leaves the key field in use and one receipt, never its value', async () => {
   const bad = 'two words ' + KEY
-  const { $, judge, receipts, sent } = judged({ typesafe_key: FIELD_KEY, judge_key_variable: 'JUDGE_KEY' }, ran(0, bad + '\n'))
+  const { $, judge, receipts, sent } = judged({ typesafe_key: FIELD_KEY, judge_key_variable: 'JUDGE_KEY' }, { JUDGE_KEY: bad })
   await ask($, judge, { s: 'x' }, QUESTIONS)
   await ask($, judge, { s: 'y' }, QUESTIONS)
   expect(sent).toEqual(['Bearer ' + FIELD_KEY, 'Bearer ' + FIELD_KEY])
@@ -154,8 +195,13 @@ test('a variable that gives no usable key leaves the key field in use and one re
   expect(JSON.stringify(receipts.standing('stop_gate'))).not.toContain(KEY)
 })
 
-test('with neither key, the judge sends nothing and names the variable', async () => {
-  const { $, judge, sent } = judged({ judge_key_variable: 'JUDGE_KEY' }, ran(1, ''))
-  expect(await ask($, judge, { s: 'x' }, QUESTIONS)).toEqual({ kind: 'unavailable', reason: 'no usable TypeSafe key is set, and $JUDGE_KEY gave none' })
-  expect(sent).toEqual([])
+test('with no key, the judge sends nothing and says how to set one', async () => {
+  const named = judged({ judge_key_variable: 'JUDGE_KEY' }, {})
+  expect(await ask(named.$, named.judge, { s: 'x' }, QUESTIONS)).toEqual({
+    kind: 'unavailable',
+    reason: 'no usable TypeSafe key is set, and $JUDGE_KEY gave none; run /modpack keys, or set TYPESAFE_API_KEY',
+  })
+  expect(named.sent).toEqual([])
+  const plain = judged({}, {})
+  expect(await ask(plain.$, plain.judge, { s: 'x' }, QUESTIONS)).toEqual({ kind: 'unavailable', reason: 'no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY' })
 })

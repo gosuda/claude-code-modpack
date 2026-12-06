@@ -114,8 +114,8 @@ test('with no key the review is skipped with a notice, nothing blocks, and /modp
   const seen = world(on)
   expect(await stop($, DONE)).toEqual(BENEATH)
   expect([seen.requests.length, seen.beneath]).toEqual([0, 1])
-  expect(seen.toasts).toEqual(['cc-modpack: Stop gate review skipped: no usable TypeSafe key is set.'])
-  expect(await modpack($)).toMatch(/Stop gate +on, fell back: review skipped: no usable TypeSafe key is set\n/)
+  expect(seen.toasts).toEqual(['cc-modpack: Stop gate review skipped: no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY.'])
+  expect(await modpack($)).toMatch(/Stop gate +on, fell back: review skipped: no usable TypeSafe key is set; run \/modpack keys, or set TYPESAFE_API_KEY\n/)
 })
 
 test('a judge failure never blocks: an HTTP error, a refused fetch or a malformed answer each skip with a notice', { options: ON }, async ($, on) => {

@@ -2,6 +2,7 @@ import type { HttpInit, HttpResponse } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 import * as v from '../hooks/vendor/valibot/index.mjs'
 import { parse, type Provider } from '../hooks/core/config'
+import { EnvKeys } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
 import { CATALOG, estimateTokens, routerFor, UNLISTED, type Fetch, type Rewrite, type Router } from '../hooks/core/routes'
 import { tuningText } from '../hooks/features/model-tuning.lib'
@@ -33,7 +34,7 @@ const BLOCK_TYPES = new Set(['text', 'image', 'document', 'tool_use', 'tool_resu
 
 function routerWith(options: Readonly<Record<string, unknown>>, outbound?: Outbound): Router {
   const all = { subagent_routing: true, ...KEYS, ...options }
-  const router = routerFor(parse(all).config, outbound ?? new Outbound(all))
+  const router = routerFor(parse(all).config, outbound ?? new Outbound(all), new EnvKeys([], null))
   if (router === null) throw new Error('routing is off')
   return router
 }
@@ -336,7 +337,7 @@ test('a refused rewrite names its cause and quotes nothing of the body', () => {
   const router = routerWith({})
   const reason = (result: Rewrite): string => (result.kind === 'refuse' ? result.reason : 'not refused: ' + result.kind)
   const ok = { model: 'm', max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] }
-  expect(reason(routerWith({ zai_key: '' }).rewrite(engineRequest('/v1/messages', ok), 'zai'))).toBe('no Z.ai key is set; enter it in /plugin configure')
+  expect(reason(routerWith({ zai_key: '' }).rewrite(engineRequest('/v1/messages', ok), 'zai'))).toBe('no Z.ai key is set; run /modpack keys, or set ZAI_API_KEY')
   expect(reason(router.rewrite({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'GET' } }, 'zai'))).toBe('routing sends only POST requests')
   expect(reason(router.rewrite(engineRequest('/v1/models', ok), 'zai'))).toBe('routing sends only /v1/messages and its count_tokens')
   expect(reason(router.rewrite({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', body: { base64: 'AAAA' } } }, 'zai'))).toBe('the request body is not text')
@@ -578,16 +579,16 @@ test('complete fails with the cause, and never throws', async () => {
     .toEqual({ kind: 'failed', reason: 'MiniMax answered with no text (stop reason: max_tokens)' })
   const keyless = provider(new Error('must not be called'))
   expect(await routerWith({ ask_model: true, openrouter_key: '' }).complete(keyless.fetch, 'openrouter', { prompt: 'q' }))
-    .toEqual({ kind: 'failed', reason: 'no OpenRouter key is set; enter it in /plugin configure' })
+    .toEqual({ kind: 'failed', reason: 'no OpenRouter key is set; run /modpack keys, or set OPENROUTER_API_KEY' })
   expect(keyless.calls).toHaveLength(0)
 })
 
 test('routes exist only while Ask model or Subagent routing is on', () => {
   const outbound = new Outbound({})
-  expect(routerFor(parse({}).config, outbound)).toBeNull()
-  expect(routerFor(parse({ stop_gate: true, loop_guard: true }).config, outbound)).toBeNull()
-  expect(routerFor(parse({ ask_model: true }).config, outbound)?.model('zai')).toBe('glm-5.4')
-  expect(routerFor(parse({ subagent_routing: true, routes_zai_model: 'glm-5.3' }).config, outbound)?.model('zai')).toBe('glm-5.3')
+  expect(routerFor(parse({}).config, outbound, new EnvKeys([], null))).toBeNull()
+  expect(routerFor(parse({ stop_gate: true, loop_guard: true }).config, outbound, new EnvKeys([], null))).toBeNull()
+  expect(routerFor(parse({ ask_model: true }).config, outbound, new EnvKeys([], null))?.model('zai')).toBe('glm-5.4')
+  expect(routerFor(parse({ subagent_routing: true, routes_zai_model: 'glm-5.3' }).config, outbound, new EnvKeys([], null))?.model('zai')).toBe('glm-5.3')
 })
 
 const Count = v.pipe(v.number(), v.integer(), v.minValue(1))

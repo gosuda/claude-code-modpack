@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
 import { VERSION } from '../hooks/core/features'
 import { ask, DEADLINE_MS, judgeFor, judgeSettings, MAX_IN_FLIGHT, OPENROUTER_UNCHECKED, review, type Host, type JudgeClient } from '../hooks/core/judge'
-import { KeyVariable } from '../hooks/core/key-variable'
+import { EnvKeys } from '../hooks/core/key-variable'
 import {
   BLOCK_AT,
   buildQuestions,
@@ -316,7 +316,7 @@ function fake(answer: (sent: Sent, clock: { now: number }) => HttpResponse | Pro
 
 function client(options: Record<string, unknown>, receipts: Receipts = new Receipts(), outbound?: Outbound): JudgeClient {
   const { config } = parse(options)
-  const variable = new KeyVariable(judgeSettings(config)?.keyVariable ?? null)
+  const variable = new EnvKeys([], judgeSettings(config)?.keyVariable ?? null)
   const judge = judgeFor(config, variable, outbound ?? new Outbound(options, variable), receipts)
   if (judge === null) throw new Error('no judge feature is on')
   return judge
@@ -324,9 +324,9 @@ function client(options: Record<string, unknown>, receipts: Receipts = new Recei
 
 test('judgeFor makes a judge only while a feature that uses one is on', () => {
   const receipts = new Receipts()
-  expect(judgeFor(parse({ loop_guard: true, typesafe_key: KEY }).config, new KeyVariable(null), new Outbound({}), receipts)).toBeNull()
+  expect(judgeFor(parse({ loop_guard: true, typesafe_key: KEY }).config, new EnvKeys([], null), new Outbound({}), receipts)).toBeNull()
   for (const id of ['stop_gate', 'edit_scorecard', 'plan_scorecard', 'judged_rules']) {
-    expect(judgeFor(parse({ [id]: true }).config, new KeyVariable(null), new Outbound({}), receipts)?.settings.backend, id).toBe('typesafe')
+    expect(judgeFor(parse({ [id]: true }).config, new EnvKeys([], null), new Outbound({}), receipts)?.settings.backend, id).toBe('typesafe')
   }
 })
 
@@ -520,9 +520,9 @@ test('a gate that throws sends nothing; neither does a judge with no key', async
   const reason = 'the text could not be masked: secret masking has not read its key yet'
   expect(await review(host, client(BASE, new Receipts(), outbound), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason })
   expect(await ask(host, client(BASE, new Receipts(), outbound), { subject: 'x' }, ASKED)).toEqual({ kind: 'unavailable', reason })
-  expect(await review(host, client({ stop_gate: true }), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable TypeSafe key is set' })
+  expect(await review(host, client({ stop_gate: true }), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY' })
   const openrouter = { stop_gate: true, judge_backend: 'openrouter', typesafe_key: KEY }
-  expect(await review(host, client(openrouter), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable OpenRouter key is set' })
+  expect(await review(host, client(openrouter), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable OpenRouter key is set; run /modpack keys, or set OPENROUTER_API_KEY' })
   expect(sent.length).toBe(0)
 })
 

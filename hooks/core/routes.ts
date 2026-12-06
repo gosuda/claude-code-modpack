@@ -32,7 +32,8 @@
 import type { HttpInit, HttpResponse } from 'claude-code'
 import * as v from '../vendor/valibot/index.mjs'
 import { tuningText } from '../features/model-tuning.lib'
-import type { ModpackConfig, Provider, Routes } from './config'
+import type { ModpackConfig, Provider, Routes, Secret } from './config'
+import { KEY_VARIABLES, ROUTE_KEY_FIELDS, type EnvKeys } from './key-variable'
 import { PLUGIN, VERSION } from './features'
 import type { Outbound } from './outbound'
 import { oneLine } from './receipts'
@@ -465,10 +466,17 @@ function failed(reason: string): { readonly kind: 'failed'; readonly reason: str
 export class Router {
   readonly #routes: Routes
   readonly #outbound: Outbound
+  readonly #env: EnvKeys
 
-  constructor(routes: Routes, outbound: Outbound) {
+  constructor(routes: Routes, outbound: Outbound, env: EnvKeys) {
     this.#routes = routes
     this.#outbound = outbound
+    this.#env = env
+  }
+
+  /** A provider's key: its own variable's once that gave one, else its key field's. */
+  key(provider: Provider): Secret | null {
+    return this.#env.key(ROUTE_KEY_FIELDS[provider]) ?? this.#routes[provider].key
   }
 
   /** The model id a provider's route uses: its setting, else the catalog's default. */
@@ -562,8 +570,8 @@ export class Router {
 
   #route(provider: Provider): Route {
     const spec = CATALOG[provider]
-    const { key } = this.#routes[provider]
-    if (key === null) return failed('no ' + spec.name + ' key is set; enter it in /plugin configure')
+    const key = this.key(provider)
+    if (key === null) return failed('no ' + spec.name + ' key is set; run /modpack keys, or set ' + KEY_VARIABLES[ROUTE_KEY_FIELDS[provider]])
     const model = this.model(provider)
     const listed = spec.models.find((item) => item.id.toLowerCase() === model.toLowerCase())
     return { kind: 'ready', spec, model, limits: listed ?? UNLISTED, key: key.reveal() }
@@ -603,7 +611,7 @@ export class Router {
 }
 
 /** This load's routes, made only while Ask model or Subagent routing is on. Both read the same provider settings. */
-export function routerFor(config: ModpackConfig, outbound: Outbound): Router | null {
+export function routerFor(config: ModpackConfig, outbound: Outbound, env: EnvKeys): Router | null {
   const routes = config.ask_model.enabled ? config.ask_model.routes : config.subagent_routing.enabled ? config.subagent_routing.routes : null
-  return routes === null ? null : new Router(routes, outbound)
+  return routes === null ? null : new Router(routes, outbound, env)
 }

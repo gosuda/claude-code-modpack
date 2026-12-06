@@ -11,42 +11,42 @@
     "typesafe_key": {
       "type": "string",
       "title": "TypeSafe key · enter keys here, change the rest in /config",
-      "description": "Enter your keys on this screen and change every other setting in /config, because this screen skips the pack's checks and saves every value it shows. Then run /modpack. This key is for TypeSafe System One, the default judge backend.",
+      "description": "Enter your keys on this screen and change every other setting in /config, because this screen skips the pack's checks and saves every value it shows. Then run /modpack. This key is for TypeSafe System One, the default judge backend. TYPESAFE_API_KEY, when set, is used in its place.",
       "sensitive": true,
       "default": ""
     },
     "openrouter_key": {
       "type": "string",
       "title": "OpenRouter key",
-      "description": "API key for OpenRouter, used by the judge's openrouter backend and the openrouter route of Subagent routing and Ask model.",
+      "description": "API key for OpenRouter, used by the judge's openrouter backend and the openrouter route of Subagent routing and Ask model. OPENROUTER_API_KEY, when set, is used in its place.",
       "sensitive": true,
       "default": ""
     },
     "minimax_key": {
       "type": "string",
       "title": "MiniMax key",
-      "description": "API key for MiniMax, used by the minimax route of Subagent routing and Ask model.",
+      "description": "API key for MiniMax, used by the minimax route of Subagent routing and Ask model. MINIMAX_API_KEY, when set, is used in its place.",
       "sensitive": true,
       "default": ""
     },
     "moonshot_key": {
       "type": "string",
       "title": "Moonshot key",
-      "description": "API key for Moonshot (Kimi), used by the moonshot route of Subagent routing and Ask model.",
+      "description": "API key for Moonshot (Kimi), used by the moonshot route of Subagent routing and Ask model. MOONSHOT_API_KEY, when set, is used in its place.",
       "sensitive": true,
       "default": ""
     },
     "zai_key": {
       "type": "string",
       "title": "Z.ai key",
-      "description": "API key for Z.ai (GLM), used by the zai route of Subagent routing and Ask model.",
+      "description": "API key for Z.ai (GLM), used by the zai route of Subagent routing and Ask model. ZAI_API_KEY, when set, is used in its place.",
       "sensitive": true,
       "default": ""
     },
     "deepseek_key": {
       "type": "string",
       "title": "DeepSeek key",
-      "description": "API key for DeepSeek, used by the deepseek route of Subagent routing and Ask model.",
+      "description": "API key for DeepSeek, used by the deepseek route of Subagent routing and Ask model. DEEPSEEK_API_KEY, when set, is used in its place.",
       "sensitive": true,
       "default": ""
     },
@@ -81,7 +81,7 @@
     "judge_key_variable": {
       "type": "string",
       "title": "Judge · key variable",
-      "description": "The name of an environment variable that holds the judge's key, such as TYPESAFE_API_KEY. Read once per session; when it is set, it is used in place of the key field.",
+      "description": "The name of another environment variable that holds the judge's key. Read once per session; when it is set, it is used before the backend's own variable (TYPESAFE_API_KEY or OPENROUTER_API_KEY) and the key field. Empty reads no other variable.",
       "default": ""
     },
     "edit_scorecard": {

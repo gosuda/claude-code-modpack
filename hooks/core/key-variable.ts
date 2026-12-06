@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
-import { secret, type Secret } from './config'
+import { secret, type JudgeBackend, type Provider, type Secret } from './config'
+import type { SecretKey } from './features'
 import { oneLine } from './receipts'
 
 // The judge's key can come from an environment variable that
@@ -15,8 +16,22 @@ export type KeyRead =
   | { readonly kind: 'set'; readonly key: Secret }
   | { readonly kind: 'failed'; readonly reason: string }
 
-/** The label of the variable's key, in the outbound gate's placeholder and Secret masking's name. */
+/** The label of the judge key variable's key, in the outbound gate's placeholder and Secret masking's name. */
 export const KEY_VARIABLE_LABEL = 'JUDGE_KEY_VARIABLE'
+
+/**
+ * Each key field's own environment variable. While the variable holds a
+ * usable key, it is used in place of the field. Each name is also the label
+ * of its key in the outbound gate's placeholder and Secret masking's name.
+ */
+export const KEY_VARIABLES: { readonly [K in SecretKey]: string } = {
+  typesafe_key: 'TYPESAFE_API_KEY',
+  openrouter_key: 'OPENROUTER_API_KEY',
+  minimax_key: 'MINIMAX_API_KEY',
+  moonshot_key: 'MOONSHOT_API_KEY',
+  zai_key: 'ZAI_API_KEY',
+  deepseek_key: 'DEEPSEEK_API_KEY',
+}
 
 const READ_TIMEOUT_MS = 2_000
 
@@ -94,3 +109,53 @@ async function powershell($: ProcessHost, name: string): Promise<string | undefi
   if (done.exitCode !== 0) throw new Error('exited with ' + done.exitCode)
   return done.stdout === '' ? undefined : done.stdout
 }
+
+/** One variable a key may come from, and the label its key is masked under. */
+export type LabelledVariable = { readonly label: string; readonly variable: KeyVariable }
+
+/**
+ * The environment variables of one load: the own variable of each key field
+ * in use, and the judge key variable. register.ts makes it (envKeysFor).
+ */
+export class EnvKeys {
+  readonly judge: KeyVariable
+  readonly #fields: ReadonlyMap<SecretKey, KeyVariable>
+
+  constructor(fields: readonly SecretKey[], judgeName: string | null) {
+    this.judge = new KeyVariable(judgeName)
+    this.#fields = new Map(fields.map((field) => [field, new KeyVariable(KEY_VARIABLES[field])]))
+  }
+
+  /** The variable of a key field in use, else null. */
+  variable(field: SecretKey): KeyVariable | null {
+    return this.#fields.get(field) ?? null
+  }
+
+  /** The key a field's own variable gave, else null. */
+  key(field: SecretKey): Secret | null {
+    return this.#fields.get(field)?.key ?? null
+  }
+
+  /** Every variable with a name, with its label. */
+  get all(): readonly LabelledVariable[] {
+    const fields = [...this.#fields.values()].map((variable) => ({ label: variable.name ?? '', variable }))
+    return this.judge.name === null ? fields : [...fields, { label: KEY_VARIABLE_LABEL, variable: this.judge }]
+  }
+}
+
+/** Reads every variable, once per load. It never rejects. */
+export async function readEnvKeys($: ProcessHost, env: EnvKeys): Promise<void> {
+  await Promise.all(env.all.map(({ variable }) => readKeyVariable($, variable)))
+}
+
+/** The key field each provider route uses. */
+export const ROUTE_KEY_FIELDS: { readonly [P in Provider]: SecretKey } = {
+  minimax: 'minimax_key',
+  moonshot: 'moonshot_key',
+  zai: 'zai_key',
+  deepseek: 'deepseek_key',
+  openrouter: 'openrouter_key',
+}
+
+/** The key field the judge uses on each backend. */
+export const JUDGE_KEY_FIELDS: { readonly [B in JudgeBackend]: SecretKey } = { typesafe: 'typesafe_key', openrouter: 'openrouter_key' }
