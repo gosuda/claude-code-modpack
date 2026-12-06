@@ -222,7 +222,7 @@ How each switch works, and where it stops.
 
 ### Stop gate
 
-Stop gate has the judge review Claude's last reply each time Claude stops. When the review finds a clear defect (a FAIL, with a defect probability of 0.9 or more), the gate blocks that stop once, and Claude goes on with the scorecard. The next stop in that chain is not reviewed. A PASS or an UNCERTAIN lets the stop through, and a toast shows the verdict.
+Stop gate has the judge review Claude's last reply each time Claude stops. When the review finds a clear defect (a FAIL, with a defect probability of 0.9 or more), the gate blocks that stop once, and Claude goes on with the scorecard. The next stop in that chain is not reviewed. A PASS or a WARN lets the stop through, and a toast shows the verdict with its score, such as `WARN @0.42`.
 
 The judge is TypeSafe, or TypeSafe's model through OpenRouter (`Judge · backend`). The reply leaves your machine for that service through the pack's outbound gate (see [Privacy](#privacy)).
 
@@ -230,7 +230,8 @@ A judge failure never blocks. With no key, an HTTP error, a malformed answer or 
 
 ### Edit scorecard and Plan scorecard
 
-- Each reviews a call after it ran and never blocks it. A FAIL or UNCERTAIN scorecard reaches Claude as the call's context. Every outcome shows you a notice row.
+- Each reviews a call after it ran and never blocks it. Every outcome shows you a notice row whose head names the verdict and its score: `✓ PASS @0.04`, `~ WARN @0.42` or `⚠️ FAIL @0.83`. The score is the highest defect probability the judge gave any dimension. FAIL starts at 0.70. PASS needs a score below 0.30 and "no concern" as the judge's likeliest answer on every dimension, so a WARN can carry a low score when the judge's likeliest answer is a concern.
+- A FAIL or WARN scorecard reaches Claude as the call's context. It ends with a line that says the card comes from the pack's judge, not from you, explains the score, and says what to do: fix each material defect or say why the judge is wrong (FAIL), or check each concern and go on (WARN).
 - Edit scorecard holds an edit's result at most 8 seconds for its scorecard. A later one reaches Claude with its next request. With the `turn-end` cadence, each file gets one review when the turn ends.
 - Plan scorecard reads the plan from ExitPlanMode's result, or from the `.md` file the result names in the `plans` folder of Claude Code's folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`).
 - Edit scorecard skips Claude Code's own bookkeeping in its folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`): transcripts and memory under `projects/`, and plans under `plans/`. A plan goes to Plan scorecard instead, so it is judged once. Every other file in that folder, such as your settings, agents and skills, can be your work, so Edit scorecard reviews it. If the pack cannot place that folder, it reviews the bookkeeping too, and `/modpack` says so.

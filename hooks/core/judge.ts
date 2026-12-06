@@ -8,6 +8,7 @@ import {
   deriveVerdict,
   renderScorecard,
   reviewParts,
+  riskOf,
   type Answer,
   type Answers,
   type PartResult,
@@ -49,7 +50,7 @@ export type AskResult =
   | { readonly kind: 'unavailable'; readonly reason: string }
 
 export type ReviewResult =
-  | { readonly kind: 'scorecard'; readonly verdict: Verdict; readonly scorecard: string }
+  | { readonly kind: 'scorecard'; readonly verdict: Verdict; readonly risk: number; readonly scorecard: string }
   | { readonly kind: 'skipped'; readonly reason: string }
 
 /** Each review, and each ask, has this long from its call to its last answer. */
@@ -242,7 +243,7 @@ export async function review($: Host, judge: JudgeClient, subject: Subject): Pro
       const failed = results.find((result) => 'cause' in result)
       return { kind: 'skipped', reason: failed !== undefined && 'cause' in failed ? failed.cause : 'the judge gave no verdict' }
     }
-    return { kind: 'scorecard', verdict, scorecard: renderScorecard(subject.route, results, parts.completenessJudged) }
+    return { kind: 'scorecard', verdict, risk: riskOf(subject.route, results), scorecard: renderScorecard(subject.route, results, parts.completenessJudged) }
   } catch (error) {
     return { kind: 'skipped', reason: 'the judge failed: ' + oneLine(error) }
   }

@@ -3,9 +3,9 @@ import { expect, mock, test, type Engine, type MockClock } from 'claude-code/tes
 import { parse } from '../hooks/core/config'
 import { EnvKeys } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
-import { renderScorecard, type Answers, type Verdict } from '../hooks/core/judge.lib'
+import { renderScorecard, riskOf, type Answers, type Verdict } from '../hooks/core/judge.lib'
 import { installEditScorecard } from '../hooks/features/edit-scorecard'
-import { card, changeOf, configFolder, holdMs, HOLD_MS, isClaudeFile, MARKS, skipLine, TurnChanges, type Label } from '../hooks/features/edit-scorecard.lib'
+import { ADVICE, card, changeOf, configFolder, holdMs, HOLD_MS, isClaudeFile, MARKS, skipLine, TurnChanges, type Label } from '../hooks/features/edit-scorecard.lib'
 import * as v from '../hooks/vendor/valibot/index.mjs'
 
 const KEY = 'ts-test-key-0123456789abcdef'
@@ -93,8 +93,10 @@ const edit = ($: Engine, file_path: string, old_string: string, new_string: stri
 const modpack = async ($: Engine): Promise<string> =>
   (await $.command.run({ command: 'modpack', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 200 } })).text ?? ''
 const now = (target: string): Label => ({ feature: 'Edit scorecard', target, when: { kind: 'in-time' } })
-const expected = (label: Label, verdict: Verdict, judged: Judged | undefined): string =>
-  card(label, verdict, renderScorecard('write', [{ answers: judged?.answers ?? {}, model: MODEL }], true))
+const expected = (label: Label, verdict: Verdict, judged: Judged | undefined): string => {
+  const results = [{ answers: judged?.answers ?? {}, model: MODEL }]
+  return card(label, { verdict, risk: riskOf('write', results), scorecard: renderScorecard('write', results, true) })
+}
 const notices = (rows: readonly { readonly type: string; readonly text: string }[]): string[] => rows.filter((row) => row.type === 'notice').map((row) => row.text)
 const modelRows = (rows: readonly { readonly type: string; readonly text: string; readonly agentId: string | undefined }[]) =>
   rows.filter((row) => row.type === 'user').map((row) => ({ text: row.text, agentId: row.agentId }))
@@ -132,13 +134,14 @@ test('a FAIL reaches the model as the call\'s context, and the person as a notic
   expect(judged?.url).toBe(JUDGE_URL)
   expect(judged?.body.state).toEqual({ file: '/w/a.ts', subject: '--- old ---\nreturn a\n--- new ---\nreturn DEFECT' })
   const shown = expected(now('/w/a.ts'), 'FAIL', judged)
-  expect(shown.startsWith('Edit scorecard ' + MARKS.FAIL + ' [/w/a.ts]:\n- correctness: material defect (P(defect)=0.95)')).toBe(true)
+  expect(shown.startsWith('Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/a.ts]:\n- correctness: material defect (P(defect)=0.95)')).toBe(true)
+  expect(shown.endsWith('\n' + ADVICE.FAIL)).toBe(true)
   expect(result).toEqual({ ...OK, context: [shown] })
   expect(notices(rows())).toEqual([shown])
   expect(modelRows(rows())).toEqual([])
 })
 
-test('an UNCERTAIN reaches the model too; a PASS only the person', { options: ON }, async ($, on) => {
+test('a WARN reaches the model too, with its score and advice; a PASS only the person', { options: ON }, async ($, on) => {
   const { rows } = floor(on)
   const fake = judge(on)
   tools(on)
@@ -148,7 +151,9 @@ test('an UNCERTAIN reaches the model too; a PASS only the person', { options: ON
   expect(doubt).toEqual({ ...OK, context: [expected(now('/w/b.ts'), 'UNCERTAIN', doubtJudged)] })
   expect(clean).toEqual(OK)
   expect(notices(rows())).toEqual([expected(now('/w/b.ts'), 'UNCERTAIN', doubtJudged), expected(now('/w/c.ts'), 'PASS', cleanJudged)])
-  expect(notices(rows())[1]?.startsWith('Edit scorecard ' + MARKS.PASS + ' [/w/c.ts]:\nNo dimension shows a material defect')).toBe(true)
+  expect(notices(rows())[0]?.split('\n')[0]).toBe('Edit scorecard ' + MARKS.UNCERTAIN + ' @0.40 [/w/b.ts]:')
+  expect(notices(rows())[0]?.endsWith('\n' + ADVICE.UNCERTAIN)).toBe(true)
+  expect(notices(rows())[1]).toBe('Edit scorecard ' + MARKS.PASS + ' @0.05 [/w/c.ts]:\nNo dimension shows a material defect (highest P(defect)=0.05).\nJudged by ' + MODEL + '.')
 })
 
 test('a Write is judged by its content, a NotebookEdit by its cell, and an empty Write not at all', { options: ON }, async ($, on) => {
@@ -216,7 +221,7 @@ test('a review that takes longer than the hold lets the edit go, and its card co
   await clock.advance(4_000)
   const late: Label = { feature: 'Edit scorecard', target: '/w/slow.ts', when: { kind: 'late' } }
   const shown = expected(late, 'FAIL', fake.judged[0])
-  expect(shown.startsWith('Edit scorecard ' + MARKS.FAIL + ' [/w/slow.ts] (arrived late):\n')).toBe(true)
+  expect(shown.startsWith('Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/slow.ts] (arrived late):\n')).toBe(true)
   expect(notices(rows())).toEqual([shown])
   expect(modelRows(rows())).toEqual([{ text: shown, agentId: undefined }])
 })
@@ -232,8 +237,8 @@ test('a late card for a subagent goes to that agent while it runs, else to main'
   await clock.advance(HOLD_MS + 1)
   expect(await Promise.all(calls)).toEqual([OK, OK])
   expect(modelRows(rows()).map((row) => [row.text.split('\n')[0], row.agentId])).toEqual([
-    ['Edit scorecard ' + MARKS.FAIL + ' [/w/sub.ts] (arrived late):', 'running'],
-    ['Edit scorecard ' + MARKS.FAIL + ' [/w/gone.ts] (arrived late):', undefined],
+    ['Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/sub.ts] (arrived late):', 'running'],
+    ['Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/gone.ts] (arrived late):', undefined],
   ])
 })
 
@@ -352,12 +357,12 @@ test('turn end: a review slower than the hold lets the turn end, and its rows co
   await clock.settle()
   await clock.advance(HOLD_MS)
   expect(await ended).toEqual({ text: 'done' })
-  expect(notices(rows()).map((text) => text.split('\n')[0])).toEqual(['Edit scorecard ' + MARKS.FAIL + ' [/w/fast.ts] (turn end, 1 edit):'])
+  expect(notices(rows()).map((text) => text.split('\n')[0])).toEqual(['Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/fast.ts] (turn end, 1 edit):'])
   await clock.advance(5_000)
   const slow: Label = { feature: 'Edit scorecard', target: '/w/slow.ts', when: { kind: 'turn-end', edits: 1 } }
   expect(modelRows(rows()).map((row) => row.text.split('\n')[0])).toEqual([
-    'Edit scorecard ' + MARKS.FAIL + ' [/w/fast.ts] (turn end, 1 edit):',
-    'Edit scorecard ' + MARKS.FAIL + ' [/w/slow.ts] (turn end, 1 edit):',
+    'Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/fast.ts] (turn end, 1 edit):',
+    'Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/slow.ts] (turn end, 1 edit):',
   ])
   expect(notices(rows())[1]).toBe(expected(slow, 'FAIL', fake.judged[1]))
 })
@@ -402,11 +407,16 @@ test('TurnChanges keeps each loop apart, a Write stands in for the changes befor
   expect(turns.take('sub')).toEqual([{ file: 'a', text: 's1', edits: 1 }])
 })
 
-test('cards name the feature, the verdict, the target and how they came', () => {
-  expect(card({ feature: 'Plan scorecard', target: '', when: { kind: 'in-time' } }, 'PASS', 'body')).toBe('Plan scorecard ' + MARKS.PASS + ':\nbody')
-  expect(card({ feature: 'Edit scorecard', target: 'a', when: { kind: 'turn-end', edits: 1 } }, 'UNCERTAIN', 'b')).toBe('Edit scorecard ? UNCERTAIN [a] (turn end, 1 edit):\nb')
+test('cards name the feature, the verdict with its score, the target and how they came; only a card the model reads ends in advice', () => {
+  expect(card({ feature: 'Plan scorecard', target: '', when: { kind: 'in-time' } }, { verdict: 'PASS', risk: 0.04, scorecard: 'body' })).toBe('Plan scorecard ' + MARKS.PASS + ' @0.04:\nbody')
+  expect(card({ feature: 'Edit scorecard', target: 'a', when: { kind: 'turn-end', edits: 1 } }, { verdict: 'UNCERTAIN', risk: 0.12, scorecard: 'b' })).toBe(
+    'Edit scorecard ~ WARN @0.12 [a] (turn end, 1 edit):\nb\nFrom the cc-modpack judge, not the user. @ is the highest P(defect): FAIL from 0.70, PASS below 0.30. Advisory: check each concern above, fix the real ones, and go on.',
+  )
+  expect(card({ feature: 'Edit scorecard', target: 'a', when: { kind: 'late' } }, { verdict: 'FAIL', risk: 0.825, scorecard: 'b' })).toBe(
+    'Edit scorecard ' + MARKS.FAIL + ' @0.82 [a] (arrived late):\nb\n' + ADVICE.FAIL,
+  )
   expect(skipLine({ feature: 'Plan scorecard', target: 'p.md', when: { kind: 'late' } }, 'why')).toBe('Plan scorecard [p.md] (arrived late): review skipped: why')
-  expect(MARKS).toEqual({ FAIL: String.fromCodePoint(0x26a0, 0xfe0f) + ' FAIL', UNCERTAIN: '? UNCERTAIN', PASS: String.fromCodePoint(0x2713) + ' PASS' })
+  expect(MARKS).toEqual({ FAIL: String.fromCodePoint(0x26a0, 0xfe0f) + ' FAIL', UNCERTAIN: '~ WARN', PASS: String.fromCodePoint(0x2713) + ' PASS' })
 })
 
 test('holdMs keeps a second of the budget and never passes HOLD_MS', () => {

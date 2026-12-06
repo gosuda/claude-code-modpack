@@ -11,7 +11,7 @@ type Plan = { readonly kind: 'plan'; readonly text: string; readonly path: strin
 /**
  * Reviews the plan ExitPlanMode returns, through the judge's plan route,
  * after the call ran: the plan exists only once it is approved, so the card
- * is advice for the next step. A FAIL or UNCERTAIN card reaches the model as
+ * is advice for the next step. A FAIL or WARN card reaches the model as
  * the call's context; every outcome shows the person a notice row.
  *
  * The plan is the result's `plan` text, else the file its `filePath` names
