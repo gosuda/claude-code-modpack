@@ -1,6 +1,6 @@
 import type { EngineInterface, HttpResponse } from 'claude-code'
 import * as v from '../vendor/valibot/index.mjs'
-import type { Judge, JudgeBackend, ModpackConfig } from './config'
+import type { Judge, JudgeBackend, ModpackConfig, Secret } from './config'
 import { FEATURES, PLUGIN, VERSION, type FeatureId } from './features'
 import {
   buildQuestions,
@@ -17,6 +17,7 @@ import {
   type Subject,
   type Verdict,
 } from './judge.lib'
+import { JUDGE_KEY_FIELDS, howToSet, readEnvKeys, type EnvKeys, type ProcessHost } from './key-variable'
 import type { Outbound } from './outbound'
 import { oneLine, type Receipts } from './receipts'
 
@@ -38,7 +39,7 @@ import { oneLine, type Receipts } from './receipts'
 // passed to a method.
 
 /** The parts of `$` the judge uses. The engine's `$` is one. */
-export type Host = {
+export type Host = ProcessHost & {
   readonly http: Pick<EngineInterface['http'], 'fetch'>
   readonly clock: Pick<EngineInterface['clock'], 'now'>
 }
@@ -83,36 +84,56 @@ const ScoreReply = v.object({ type: v.literal('score'), probabilities: v.record(
 const RefusalReply = v.object({ type: v.literal('refusal') })
 
 /**
- * The judge of one load of the module: its settings, the outbound gate every
- * text passes, the load's in-flight slots, and whether it stopped. register.ts
- * makes it (judgeFor) only while a feature that uses the judge is on.
+ * The judge of one load of the module: its settings, the variable its key
+ * may come from, the outbound gate every text passes, the load's in-flight
+ * slots, and whether it stopped. register.ts makes it (judgeFor) only while
+ * a feature that uses the judge is on.
  */
 export class JudgeClient {
   readonly settings: Judge
+  readonly env: EnvKeys
   readonly outbound: Outbound
-  readonly #onStop: (cause: string) => void
+  readonly #fellBack: (note: string) => void
   readonly #waiting: (() => void)[] = []
   #inFlight = 0
   #stopCause: string | null = null
+  #isKeyNoted = false
 
-  constructor(settings: Judge, outbound: Outbound, onStop: (cause: string) => void) {
+  constructor(settings: Judge, env: EnvKeys, outbound: Outbound, fellBack: (note: string) => void) {
     this.settings = settings
+    this.env = env
     this.outbound = outbound
-    this.#onStop = onStop
+    this.#fellBack = fellBack
   }
 
-  /** The key to send, or why nothing may be sent: the judge stopped, or no usable key is set. */
+  /** The key in use, first found: the judge key variable's, the backend's own variable's, the key field's. */
+  get key(): Secret | null {
+    return this.env.judge.key ?? this.env.key(JUDGE_KEY_FIELDS[this.settings.backend]) ?? this.settings.key
+  }
+
+  /** The key to send, or why nothing may be sent: the judge stopped, or no usable key is set. Call it after readEnvKeys. */
   admit(): { readonly key: string } | { readonly cause: string } {
     if (this.#stopCause !== null) return { cause: this.#stopCause }
-    const { key, backend } = this.settings
-    return key === null ? { cause: `no usable ${KEY_NAMES[backend]} key is set` } : { key: key.reveal() }
+    const { key } = this
+    if (key !== null) return { key: key.reveal() }
+    const { name } = this.env.judge
+    const how = howToSet(this.env, JUDGE_KEY_FIELDS[this.settings.backend])
+    return { cause: `no usable ${KEY_NAMES[this.settings.backend]} key is set` + (name === null ? '' : `, and $${name} gave none`) + '; ' + how }
   }
 
-  /** Stops the judge for the rest of the load. The first stop calls onStop, which leaves the receipt. */
+  /** Stops the judge for the rest of the load. The first stop leaves a receipt. */
   stop(cause: string): void {
     if (this.#stopCause !== null) return
     this.#stopCause = cause
-    this.#onStop(cause)
+    this.#fellBack('the judge stopped for this load: ' + cause)
+  }
+
+  /** Leaves a receipt, once per load, when the variable named could not be used. */
+  noteKeyRead(): void {
+    const { read } = this.env.judge
+    if (this.#isKeyNoted || read?.kind !== 'failed') return
+    this.#isKeyNoted = true
+    this.#fellBack(read.reason + ', so the judge uses its key field')
   }
 
   /** Waits, first come first served, for one of the load's MAX_IN_FLIGHT slots. Resolves the call that frees it. */
@@ -137,20 +158,31 @@ export class JudgeClient {
  * is OpenRouter, each such feature's /modpack line says it is unchecked; a
  * stop after HTTP 401 or 403 leaves a receipt on each.
  */
-export function judgeFor(config: ModpackConfig, outbound: Outbound, receipts: Receipts): JudgeClient | null {
-  const users: FeatureId[] = []
-  let settings: Judge | undefined
-  for (const { id } of FEATURES) {
-    const feature = config[id]
-    if (!feature.enabled || !('judge' in feature)) continue
-    users.push(id)
-    settings ??= feature.judge
-  }
-  if (settings === undefined) return null
+export function judgeFor(config: ModpackConfig, env: EnvKeys, outbound: Outbound, receipts: Receipts): JudgeClient | null {
+  const users = judgeUsers(config)
+  const settings = judgeSettings(config)
+  if (settings === null) return null
   if (settings.backend === 'openrouter') for (const id of users) receipts.note(id, OPENROUTER_UNCHECKED)
-  return new JudgeClient(settings, outbound, (cause) => {
-    for (const id of users) receipts.fellBack(id, 'the judge stopped for this load: ' + cause)
+  return new JudgeClient(settings, env, outbound, (note) => {
+    for (const id of users) receipts.fellBack(id, note)
   })
+}
+
+/** The switched-on features that use the judge, in feature-table order. */
+function judgeUsers(config: ModpackConfig): readonly FeatureId[] {
+  return FEATURES.flatMap(({ id }) => {
+    const feature = config[id]
+    return feature.enabled && 'judge' in feature ? [id] : []
+  })
+}
+
+/** The judge settings, one for every feature that uses the judge (config.ts), or null while none is on. */
+export function judgeSettings(config: ModpackConfig): Judge | null {
+  for (const id of judgeUsers(config)) {
+    const feature = config[id]
+    if (feature.enabled && 'judge' in feature) return feature.judge
+  }
+  return null
 }
 
 /**
@@ -162,6 +194,8 @@ export function judgeFor(config: ModpackConfig, outbound: Outbound, receipts: Re
 export async function ask($: Host, judge: JudgeClient, state: { readonly [key: string]: string }, questions: Questions): Promise<AskResult> {
   try {
     const deadline = (await $.clock.now()) + DEADLINE_MS
+    await readEnvKeys($, judge.env)
+    judge.noteKeyRead()
     const admitted = judge.admit()
     if ('cause' in admitted) return { kind: 'unavailable', reason: admitted.cause }
     let sentState: { readonly [key: string]: string }
@@ -188,6 +222,8 @@ export async function ask($: Host, judge: JudgeClient, state: { readonly [key: s
 export async function review($: Host, judge: JudgeClient, subject: Subject): Promise<ReviewResult> {
   try {
     const deadline = (await $.clock.now()) + DEADLINE_MS
+    await readEnvKeys($, judge.env)
+    judge.noteKeyRead()
     const admitted = judge.admit()
     if ('cause' in admitted) return { kind: 'skipped', reason: admitted.cause }
     let parts: ReviewParts

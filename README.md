@@ -18,7 +18,7 @@ Claude Code Modpack (`cc-modpack`) adds 17 features to Claude Code: judge review
 - **One menu.** Each switch and its settings are `/config` rows. A value the pack cannot use is refused there, with the reason.
 - **One way out.** Every text a feature sends passes one outbound gate, which replaces the pack's keys and known key formats with a `REDACTED` marker.
 - **No borrowed identity.** A request to the judge or a provider carries the key you set, never Claude Code's credentials, and the user-agent `cc-modpack/0.1.0`.
-- **Checked.** `scripts/verify.sh` passes 582 tests in 25 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
+- **Checked.** `scripts/verify.sh` passes 600 tests in 26 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
 
 ```text
 /config      # type cc-modpack, select "Diagrams · cc-modpack", press Space, then Esc
@@ -164,17 +164,45 @@ Each exists only while its switch is on.
 
 ## Keys
 
-Judge reviews and external models need API keys. Enter them on the pack's options screen, which lists the keys first. Claude Code shows that screen when you install the pack at the `/plugin` prompt, and this line opens it again:
+Judge reviews and external models need API keys. Each key can come from a field on the pack's options screen or from an environment variable. Claude Code gives a plugin no other way to take a key: a plugin cannot write a key field itself, and the options screen is Claude Code's own.
 
-```text
-/plugin configure cc-modpack@cc-modpack
-```
+### Enter keys on the options screen
 
-![The top of the /plugin configure dialog for cc-modpack: the six key fields come first, and the first one's title reads "TypeSafe key · enter keys here, change the rest in /config"](docs/images/configure.png)
+1. Run `/modpack keys`. It opens the options screen for you, as this line does:
 
-Change every other setting in `/config`, not on that screen. The screen skips the pack's checks, and it saves every value it shows into your user settings, defaults included. Then run `/modpack`. It shows which keys are set, never their values, and lists each option the pack refused. A refused option uses its default, and its `/config` row is marked as refused.
+   ```text
+   /plugin configure cc-modpack@cc-modpack
+   ```
+
+   Claude Code also shows the screen when you install the pack at the `/plugin` prompt.
+2. The six key fields come first. The first is titled "TypeSafe key · enter keys here, change the rest in /config".
+
+   ![The top of the /plugin configure dialog for cc-modpack: the six key fields come first, and the first one's title reads "TypeSafe key · enter keys here, change the rest in /config". Judge · key variable and Keys · approved variables follow the judge's settings.](docs/images/configure.png)
+
+3. Select a key field with the arrow keys, and type or paste the key. The screen masks what you type. Leave a key you do not use empty.
+4. Leave every other field as it is, and save the screen. It saves every value it shows into your user settings, defaults included, and it skips the pack's checks, so change the other settings in `/config` instead.
+5. Run `/modpack`. Its Keys table says which keys are set, never their values, and lists each option the pack refused. A refused option uses its default, and its `/config` row is marked as refused.
 
 Keys go to Claude Code's secure storage, never to `settings.json`.
+
+### Or set environment variables
+
+Each key field has its own variable. The pack reads a variable only after you approve it: list its name in `/config` under `Keys · approved variables`, such as `TYPESAFE_API_KEY, OPENROUTER_API_KEY`. The list is empty by default, so a key you set for another tool or account is never used by surprise. While an approved variable holds a value, the pack uses it in place of the field; while it is unset or empty, the pack uses the field. A variable not on the list is never read.
+
+| Key field | Variable |
+|---|---|
+| TypeSafe | `TYPESAFE_API_KEY` |
+| OpenRouter | `OPENROUTER_API_KEY` |
+| MiniMax | `MINIMAX_API_KEY` |
+| Moonshot | `MOONSHOT_API_KEY` |
+| Z.ai | `ZAI_API_KEY` |
+| DeepSeek | `DEEPSEEK_API_KEY` |
+
+Set the variable where you start Claude Code, such as `export TYPESAFE_API_KEY=…` in your shell profile. The pack reads an approved variable only while a switched-on feature uses its key, once per session, with `printenv` (PowerShell where `printenv` cannot start, as on Windows). After you change a variable, run `/reload-plugins` or start a new session. `/modpack` says when a variable's key is in use, never its value. Secret masking and the outbound gate hide these keys as they hide the key fields.
+
+To read the judge's key from a variable with another name, set `Judge · key variable` in `/config` to its name. While that variable holds a value, the judge uses it before the backend's own variable and the key field. Naming it there is its approval. Only your user settings can set these options, so a project cannot approve a variable or point the judge at another one.
+
+When a switched-on feature needs a key that neither its field nor an approved variable holds, a toast at session start names it: the judge, each provider a Subagent routing route names, and Ask model's default route.
 
 | Key | Used by |
 |---|---|
@@ -306,7 +334,7 @@ Secret masking hides keys and tokens from Claude. Each one becomes the name of a
 #### Where the real value can still show
 
 - On screen, for a file write outside the project folder. Edit, Write and NotebookEdit get the real value written into the file's content, never into its path. In auto mode, such a write inside the project folder runs without asking, whether Claude calls the tool or a script does. One outside the project folder asks, and the diff in its prompt shows the value.
-- On screen, for a name past the pool. The pack can set four names per kind of secret, one per pack key, and 32 without a label. A command that uses a name past those carries the value in an `export` line, so in auto mode it asks and its prompt shows the value, and `claude -p` in auto mode refuses it; `/modpack` says so.
+- On screen, for a name past the pool. The pack can set four names per kind of secret, one per pack key, one per key variable and one for the judge's key variable, and 32 without a label. A command that uses a name past those carries the value in an `export` line, so in auto mode it asks and its prompt shows the value, and `claude -p` in auto mode refuses it; `/modpack` says so.
 - In `claude -p` output. When a Write that restores a secret is refused at its approval step, the stream-json output carries the real value: `result.permission_denials` holds the refused call's input. The transcript does not.
 - In the transcript, for a command a Code Mode script builds from an unmasked value. It runs with the value in it, and the transcript keeps the script's calls as Claude Code recorded them, value included (see With Code Mode on, below).
 
@@ -320,6 +348,7 @@ Everywhere else, Claude and its prompts show the name:
 It masks every row the conversation keeps: prompts, `!` output, Claude's replies, tool results, attachments, hook context, notes, compaction summaries, notices and the message queue's record. It cannot change the record of a tool call, which Claude Code keeps as the call was made. Each new agent's task ends with a line that explains the names.
 
 - A `$CCMP_` name in file content always becomes the value, so Claude cannot write the name itself into a file.
+- A fake key typed into a test is masked like a real one, and a redaction marker in written content is refused. So the pack's system prompt section tells Claude to have a test generate random fake keys when it runs, or to write such a file with a throwaway script that generates them.
 - A name with no secret behind it is refused, with a note that tells Claude to read the secret's source again. Such a name is a made-up one, or one from before a restart whose secret has not been read since. A read counts at once: a script that reads a secret can use its name in its next command, after a restart too.
 - Names last with the conversation. The pack keeps each name with a keyed tag of its value, never the value, in the transcript. So a secret read again after a resume gets back its name, whether a new process resumed the conversation or `/resume` did. The pack keeps the names at the end of each turn, so a secret first read in a turn that a stopped process cut short gets a new name.
 - Values do not last past the process. After a restart a name holds no secret until its secret is read again. A reload keeps the values: the pack finds them in the environment and checks each against its tag. `/clear`, or a switch to another conversation, takes each value the new conversation does not hold out of the environment. Switching Secret masking off takes the values out of the environment at the reload that follows. A toast names any value it could not unset, which then stays until Claude Code exits.
@@ -402,6 +431,8 @@ Each check below needs something this build did not have. [docs/spikes.md](docs/
 - Desktop and VS Code. Diagrams drawn as SVG in replies and the Mermaid notice passed only the plugin test kit. They need a desktop session and a VS Code session. The `SendUserFile` guard passed only the kit too, because no session run here offered that tool.
 - Pictures in a real terminal. No one has looked at a diagram drawn as a picture in kitty, Ghostty or iTerm2. That needs a person at such a terminal.
 - Fonts inside Claude Code. The font finder ran outside Claude Code, in Bun on Ubuntu, with real fontconfig, real font files and the vendored resvg: Korean, Japanese, Chinese, Thai, Hebrew and Arabic labels, arrows and check marks drew. Inside Claude Code, `fc-list` and a font read in ranges passed only fakes. No one has checked the font paths for macOS and Windows.
+- Keys from environment variables inside Claude Code. Reading the key variables and `Judge · key variable` passed only fakes in the plugin test kit. No one has run it in a Claude Code session, or its PowerShell path on Windows.
+- `/modpack keys` inside Claude Code. It asks the engine to run `/plugin configure cc-modpack@cc-modpack` once the session is idle, which the test kit never reaches, so no one has seen it open the screen. If it does not, type that line.
 
 ## Development
 
@@ -415,7 +446,7 @@ scripts/verify.sh
 
 `scripts/verify.sh` is the gate. It needs `claude`, `bun`, `sha256sum` and a `grep` with `-P` (GNU grep), and it fetches TypeScript 5.9.3 through `bunx`. It was run on Linux only. A fresh clone also needs `tmux`: `.claude-plugin/types/` is not in git, and only an interactive `claude --plugin-dir` load lays those types, so the script starts one in a private tmux server. Each `claude` run gets a throwaway config folder, so the script never reads or writes your own settings.
 
-It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 582 tests in 25 files.
+It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 600 tests in 26 files.
 
 To try your working copy, start `claude --plugin-dir <path to your clone>`. It loads the pack from disk for that session. An interactive load also lays Claude Code's plugin types in `.claude-plugin/types/`, which `tsc` needs.
 

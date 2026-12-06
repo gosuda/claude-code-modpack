@@ -15,8 +15,12 @@ export const VERSION = '0.1.0'
 
 export const GROUPS = {
   judge: {
-    settings: ['judge_backend', 'judge_model', 'judge_base_url'],
+    settings: ['judge_backend', 'judge_model', 'judge_base_url', 'judge_key_variable'],
     secrets: ['typesafe_key', 'openrouter_key'],
+  },
+  keys: {
+    settings: ['key_variables'],
+    secrets: [],
   },
   rules: {
     settings: ['rules_dirs'],
@@ -35,21 +39,21 @@ export const FEATURES = [
     id: 'stop_gate',
     label: 'Stop gate',
     settings: [],
-    groups: ['judge'],
+    groups: ['judge', 'keys'],
     needs: null,
   },
   {
     id: 'edit_scorecard',
     label: 'Edit scorecard',
     settings: ['edit_scorecard_cadence'],
-    groups: ['judge'],
+    groups: ['judge', 'keys'],
     needs: null,
   },
   {
     id: 'plan_scorecard',
     label: 'Plan scorecard',
     settings: [],
-    groups: ['judge'],
+    groups: ['judge', 'keys'],
     needs: null,
   },
   {
@@ -70,7 +74,7 @@ export const FEATURES = [
     id: 'judged_rules',
     label: 'Judged rules',
     settings: ['judged_rules_threshold'],
-    groups: ['judge', 'rules'],
+    groups: ['judge', 'keys', 'rules'],
     needs: null,
   },
   {
@@ -121,14 +125,14 @@ export const FEATURES = [
       'subagent_routing_general_route',
       'subagent_routing_extra_routes',
     ],
-    groups: ['routes'],
+    groups: ['routes', 'keys'],
     needs: null,
   },
   {
     id: 'ask_model',
     label: 'Ask model',
     settings: ['ask_model_default_route'],
-    groups: ['routes'],
+    groups: ['routes', 'keys'],
     needs: null,
   },
   {

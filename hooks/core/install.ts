@@ -3,6 +3,7 @@ import type { FeatureConfig, ModpackConfig, Settings } from './config'
 import { FEATURES, SECRET_KEYS, type FeatureId } from './features'
 import type { Outbound } from './outbound'
 import type { JudgeClient } from './judge'
+import type { EnvKeys } from './key-variable'
 import type { Receipts } from './receipts'
 import type { Router } from './routes'
 import type { RuleBook } from './rules'
@@ -28,6 +29,12 @@ export type FeatureContext = {
   readonly outbound: Outbound
   /** The pack's own keys, longest first (ownKeys). Secret masking masks them by value. */
   readonly ownKeys: readonly OwnKey[]
+  /**
+   * The environment variables the keys may come from: each key field's own
+   * and the judge key variable. Inside a hook, readEnvKeys($, ctx.env) reads
+   * them once per load; Secret masking masks their keys by value too.
+   */
+  readonly env: EnvKeys
   /** The provider routes (core/routes.ts), set only while Ask model or Subagent routing is on. */
   readonly routes?: Router
   /**

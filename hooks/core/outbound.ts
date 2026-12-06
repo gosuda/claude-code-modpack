@@ -4,6 +4,7 @@
 
 import { RE2JS } from '../vendor/re2js/index.js'
 import { SECRET_KEYS } from './features'
+import type { EnvKeys } from './key-variable'
 
 /** One known key or token format. A pattern with a group marks the group alone and keeps the text before it. */
 export type Format = { readonly label: string; readonly pattern: RE2JS; readonly group: 0 | 1 }
@@ -84,10 +85,15 @@ type OwnKey = { readonly value: string; readonly placeholder: string }
  */
 export class Outbound {
   readonly #keys: readonly OwnKey[]
+  readonly #env: EnvKeys | null
   #masker: Masker | null = null
 
-  /** Takes each of the pack's key fields that is set, a value parse refused included. */
-  constructor(options: Readonly<Record<string, unknown>>) {
+  /**
+   * Takes each of the pack's key fields that is set, a value parse refused
+   * included, and the load's key variables, whose keys join them once read.
+   */
+  constructor(options: Readonly<Record<string, unknown>>, env: EnvKeys | null = null) {
+    this.#env = env
     const keys: OwnKey[] = []
     for (const key of SECRET_KEYS) {
       const raw = options[key]
@@ -109,7 +115,7 @@ export class Outbound {
 
   /**
    * The text to send off the machine:
-   * 1. The pack's own key values, whatever their shape, become
+   * 1. The pack's own key values (and each key variable's, once read), whatever their shape, become
    *    ⟦SECRET:<FIELD>:REDACTED⟧. This comes first, so no masker match can
    *    split a key and leave part of it behind.
    * 2. Secret masking's masker, while it is on, so a judge sees the
@@ -121,7 +127,12 @@ export class Outbound {
    * can occur inside a placeholder.
    */
   redact(text: string): string {
-    const withoutKeys = this.#keys.reduce((current, key) => current.split(key.value).join(key.placeholder), text)
+    const fromEnv = (this.#env?.all ?? []).flatMap(({ label, variable }) => {
+      const { key } = variable
+      return key === null ? [] : [{ value: key.reveal(), placeholder: redacted(label) }]
+    })
+    const keys = fromEnv.length === 0 ? this.#keys : [...this.#keys, ...fromEnv].sort((a, b) => b.value.length - a.value.length)
+    const withoutKeys = keys.reduce((current, key) => current.split(key.value).join(key.placeholder), text)
     return redactFormats(this.#masker === null ? withoutKeys : this.#masker(withoutKeys))
   }
 }

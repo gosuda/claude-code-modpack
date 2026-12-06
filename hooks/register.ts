@@ -2,7 +2,8 @@ import type { Register } from 'claude-code'
 import { parse } from './core/config'
 import { gui } from './core/gui'
 import { install, ownKeys, type FeatureContext, type FeatureModules } from './core/install'
-import { judgeFor } from './core/judge'
+import { judgeFor, judgeSettings } from './core/judge'
+import { EnvKeys, JUDGE_KEY_FIELDS, ROUTE_KEY_FIELDS } from './core/key-variable'
 import { Outbound } from './core/outbound'
 import { Receipts } from './core/receipts'
 import { routerFor } from './core/routes'
@@ -27,13 +28,19 @@ import { installTurnWatchdog } from './features/turn-watchdog'
 export const register: Register = (on, options) => {
   const parsed = parse(options)
   const receipts = new Receipts()
-  const outbound = new Outbound(options)
-  const routes = routerFor(parsed.config, outbound)
-  const judge = judgeFor(parsed.config, outbound, receipts)
+  const judgeSet = judgeSettings(parsed.config)
+  const routesOn = parsed.config.ask_model.enabled || parsed.config.subagent_routing.enabled
+  // Only the variables of key fields in use that key_variables approves are read.
+  const inUse = new Set([...(judgeSet === null ? [] : [JUDGE_KEY_FIELDS[judgeSet.backend]]), ...(routesOn ? Object.values(ROUTE_KEY_FIELDS) : [])])
+  const env = new EnvKeys(parsed.approvedKeyVariables.filter((field) => inUse.has(field)), judgeSet?.keyVariable ?? null)
+  const outbound = new Outbound(options, env)
+  const routes = routerFor(parsed.config, outbound, env)
+  const judge = judgeFor(parsed.config, env, outbound, receipts)
   const rules = rulesFor(parsed.config, receipts)
   const ctx: FeatureContext = {
     outbound,
     ownKeys: ownKeys(options),
+    env,
     ...(routes === null ? {} : { routes }),
     ...(judge === null ? {} : { judge }),
     ...(rules === null ? {} : { rules }),
