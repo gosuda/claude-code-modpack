@@ -48,13 +48,14 @@ const SECTION: PromptComposeSection = {
     '- In a shell command, use the name as a variable: unquoted or in double quotes, never in single quotes.',
     '- In file content, write the name as it is. The plugin writes the value into the file, so a file can never hold the name itself.',
     "- If a call is refused because a name holds no secret, read the secret's source again to get a name that works.",
+    '- When a test or an example needs a fake key or token, do not type one: the plugin masks a typed one like a real secret. Have the test generate a random one when it runs, or write the file with a throwaway script that generates it. A redaction marker of the form ⟦SECRET:…⟧ in content you write is refused too.',
   ].join('\n'),
   scope: 'session',
 }
 
 // Each new agent's task ends with this line, since prompt.compose reaches the main loop alone.
 const AGENT_NOTE =
-  'Secret masking is on: a name of the form $CCMP_<KIND>_<n> or $CCMP_<n> stands for a secret that the ' + PLUGIN + ' plugin hid from you, and an environment variable of that name holds the value. Use it in a shell command as a variable (never in single quotes) and in file content as it is; it is no mistake or leftover placeholder.'
+  'Secret masking is on: a name of the form $CCMP_<KIND>_<n> or $CCMP_<n> stands for a secret that the ' + PLUGIN + ' plugin hid from you, and an environment variable of that name holds the value. Use it in a shell command as a variable (never in single quotes) and in file content as it is; it is no mistake or leftover placeholder. When a test needs a fake key or token, have it generate a random one when it runs instead of typing one.'
 
 /**
  * One load's masking: the masker once it is open, the open in flight, the

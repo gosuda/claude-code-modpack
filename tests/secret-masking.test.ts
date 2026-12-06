@@ -788,6 +788,8 @@ test('on: the prompt gains one section, last, the same bytes each time; off it g
   ])
   expect(JSON.stringify(again)).toBe(JSON.stringify(first))
   expect(first.sections.at(-1)?.text).toMatch(/^Secret masking is on\. .*never in single quotes\./s)
+  // A typed fake key in a test is masked like a real one, so the model is told to generate one.
+  expect(first.sections.at(-1)?.text).toContain('Have the test generate a random one when it runs')
 })
 
 test('off: the prompt gains no section', async ($, on) => {
@@ -1106,7 +1108,7 @@ test("on: each new agent's task ends with the line on $CCMP_ names; a fork, a re
   await spawn($, { subagentType: 'fork', fork: true })
   await spawn($, { resume: { agentId: 'agent-0' } })
   await spawn($, { subagentType: 'cc-modpack:reviewer' })
-  const noted = /^Look around\.\n\nSecret masking is on: a name of the form \$CCMP_<KIND>_<n> or \$CCMP_<n> stands for a secret that the cc-modpack plugin hid from you, .+ placeholder\.$/
+  const noted = /^Look around\.\n\nSecret masking is on: a name of the form \$CCMP_<KIND>_<n> or \$CCMP_<n> stands for a secret that the cc-modpack plugin hid from you, .+ placeholder\. When a test needs a fake key or token, have it generate a random one when it runs instead of typing one\.$/
   expect(tasks.length).toBe(5)
   expect(tasks.slice(0, 2).every((task) => noted.test(task))).toBe(true)
   expect(tasks.slice(2)).toEqual(['Look around.', 'Look around.', 'Look around.'])
