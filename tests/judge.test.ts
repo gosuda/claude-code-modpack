@@ -558,7 +558,7 @@ test('a FAIL in one part stands when another part has no answer; without one the
     verdict: 'FAIL',
     risk: 0.95,
     scorecard: [
-      '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input. (part 1 of 2)',
+      '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback. (part 1 of 2)',
       'Completeness was not judged: the subject was split into 2 parts.',
       'Parts not judged: 1 of 2 (judge request failed: HTTP 500).',
       'Judged by jev-1.14.0.',

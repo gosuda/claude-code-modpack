@@ -69,7 +69,7 @@ const modpack = async ($: Engine): Promise<string> =>
 
 const BLOCK =
   'Stop gate review ERROR @0.95:\n' +
-  '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.\n' +
+  '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.\n' +
   'Judged by stub-judge-1.\n' +
   STOP_ADVICE
 
