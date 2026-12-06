@@ -177,7 +177,7 @@ Judge reviews and external models need API keys. Each key can come from a field 
    Claude Code also shows the screen when you install the pack at the `/plugin` prompt.
 2. The six key fields come first. The first is titled "TypeSafe key · enter keys here, change the rest in /config".
 
-   ![The top of the /plugin configure dialog for cc-modpack: the six key fields come first, and the first one's title reads "TypeSafe key · enter keys here, change the rest in /config"](docs/images/configure.png)
+   ![The top of the /plugin configure dialog for cc-modpack: the six key fields come first, and the first one's title reads "TypeSafe key · enter keys here, change the rest in /config". Judge · key variable and Keys · approved variables follow the judge's settings.](docs/images/configure.png)
 
 3. Select a key field with the arrow keys, and type or paste the key. The screen masks what you type. Leave a key you do not use empty.
 4. Leave every other field as it is, and save the screen. It saves every value it shows into your user settings, defaults included, and it skips the pack's checks, so change the other settings in `/config` instead.
