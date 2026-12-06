@@ -478,7 +478,8 @@ test('property: every review is shown once, and an ERROR or WARN reaches the mod
     const before = rows().length
     const call = edit($, step.file, 'a', step.word)
     await clock.settle()
-    await clock.advance(90_000)
+    // Past the deadline even for a judge that is down: each of its two sends waits its delay.
+    await clock.advance(150_000)
     const result = await call
     const added = rows().slice(before)
     const inContext = (result.context?.length ?? 0) + (result.deny === undefined ? 0 : 1)

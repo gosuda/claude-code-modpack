@@ -2,7 +2,7 @@ import type { HttpInit, HttpResponse } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
 import { VERSION } from '../hooks/core/features'
-import { ask, DEADLINE_MS, judgeFor, judgeSettings, MAX_IN_FLIGHT, OPENROUTER_UNCHECKED, review, type Host, type JudgeClient } from '../hooks/core/judge'
+import { ask, ATTEMPTS, DEADLINE_MS, judgeFor, judgeSettings, MAX_IN_FLIGHT, OPENROUTER_UNCHECKED, RETRIED, review, type Host, type JudgeClient } from '../hooks/core/judge'
 import { EnvKeys } from '../hooks/core/key-variable'
 import {
   BLOCK_AT,
@@ -419,13 +419,26 @@ test('a timeout skips the review, and other statuses skip it without a stop', as
     throw new Error('connect ECONNREFUSED')
   })
   expect(await review(offline.host, judge, { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'judge request failed: connect ECONNREFUSED' })
-  for (const status of [400, 408, 429, 500, 503]) {
+  expect(offline.sent.length).toBe(ATTEMPTS)
+  for (const status of [400, 408, 429, 500, 502, 503, 504]) {
     const { host, sent } = fake(() => respond(status, 'busy'))
     expect(await review(host, judge, { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: `judge request failed: HTTP ${status}` })
-    expect(sent.length).toBe(1)
+    expect(sent.length).toBe(RETRIED.has(status) ? ATTEMPTS : 1)
   }
   // None of those stopped the judge.
   expect((await review(fake().host, judge, { route: 'stop', text: 'done' })).kind).toBe('scorecard')
+})
+
+test('a thrown fetch or a server error is sent once more at once, and the second answer stands', async () => {
+  const judge = client(BASE)
+  for (const first of [() => respond(503, 'busy'), () => {
+    throw new Error('socket hang up')
+  }]) {
+    let sends = 0
+    const { host, sent } = fake((request) => (++sends === 1 ? first() : answerAll(bodyOf(request))))
+    expect((await review(host, judge, { route: 'stop', text: 'done' })).kind).toBe('scorecard')
+    expect(sent.length).toBe(2)
+  }
 })
 
 test('a redirect is not followed', async () => {
@@ -564,7 +577,7 @@ test('a FAIL in one part stands when another part has no answer; without one the
       'Judged by jev-1.14.0.',
     ].join('\n'),
   })
-  expect(failFirst.sent.map((request) => bodyOf(request).state['part']).sort()).toEqual(['1 of 2', '2 of 2'])
+  expect(failFirst.sent.map((request) => bodyOf(request).state['part']).sort()).toEqual(['1 of 2', '2 of 2', '2 of 2'])
   const cleanFirst = fake((sent) => (bodyOf(sent).state['part'] === '1 of 2' ? answerAll(bodyOf(sent)) : respond(500, '')))
   expect(await review(cleanFirst.host, judge, { route: 'stop', text })).toEqual({ kind: 'skipped', reason: 'judge request failed: HTTP 500' })
 })

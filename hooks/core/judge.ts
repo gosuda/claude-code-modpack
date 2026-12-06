@@ -29,9 +29,9 @@ import { oneLine, type Receipts } from './receipts'
 // The wire follows omp's packages/ai/src/judgment/{types,systemone,wire}.ts
 // (MIT, oh-my-pi 19.4.3, commit cadb3e7) and the transport rules of
 // dstack-reflector's scripts/codex-reflector.py (Apache License 2.0, commit
-// ec7e529), rewritten here: one attempt per call, since a backoff sleep
-// would spend the calling hook's 10 s budget (HookBudget) where a fetch
-// spends none; at most 8 calls in flight per load, not per review; and a
+// ec7e529), rewritten here: a transient failure is sent once more at once,
+// with no backoff, since a sleep would spend the calling hook's 10 s budget
+// (HookBudget) where a fetch spends none; at most 8 calls in flight per load, not per review; and a
 // stop after HTTP 401 or 403 lasts for the load, not one review.
 //
 // Neither ask nor review throws: each resolves an answer or the cause of
@@ -55,6 +55,10 @@ export type ReviewResult =
 
 /** Each review, and each ask, has this long from its call to its last answer. */
 export const DEADLINE_MS = 90_000
+/** Sends per call: a transient failure is sent once more, at once. */
+export const ATTEMPTS = 2
+/** The statuses a second send may get past: a server or gateway error. A 429 is not one: a send at once meets the same limit. */
+export const RETRIED: ReadonlySet<number> = new Set([500, 502, 503, 504])
 /** The most judge calls in flight at once in one load of the module. */
 export const MAX_IN_FLIGHT = 8
 /** /modpack's line for each judge feature while judge_backend is openrouter (docs/spikes.md S6 is owed). */
@@ -303,8 +307,9 @@ function redactQuestions(outbound: Outbound, questions: Questions): Questions {
 }
 
 /**
- * One judge call: waits for a slot, then sends once, under the time left to
- * the deadline, with redirects not followed. A 401 or 403 stops the judge.
+ * One judge call: waits for a slot, then sends under the time left to the
+ * deadline, with redirects not followed. A thrown fetch or a RETRIED status
+ * is sent once more at once. A 401 or 403 stops the judge.
  */
 async function call(
   $: Host,
@@ -315,30 +320,38 @@ async function call(
 ): Promise<PartResult> {
   const free = await judge.slot()
   try {
-    // Checked again: the judge may have stopped, or the time run out, while this call waited.
-    const admitted = judge.admit()
-    if ('cause' in admitted) return { cause: admitted.cause }
-    const left = deadline - (await $.clock.now())
-    if (left <= 0) return { cause: TIMED_OUT }
-    const { backend, origin, model } = judge.settings
-    let response: HttpResponse
-    try {
-      response = await $.http.fetch(origin + PATHS[backend], {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + admitted.key, 'Content-Type': 'application/json', Accept: 'application/json', 'user-agent': USER_AGENT },
-        body: JSON.stringify({ model: backend === 'openrouter' ? (OPENROUTER_MODELS.get(model) ?? model) : model, state, questions }),
-        redirect: 'manual',
-        timeoutMs: Math.ceil(left),
-      })
-    } catch (error) {
-      return { cause: (await $.clock.now()) >= deadline ? TIMED_OUT : 'judge request failed: ' + oneLine(error) }
+    let failure: PartResult = { cause: TIMED_OUT }
+    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+      // Checked at each attempt: the judge may have stopped, or the time run out, meanwhile.
+      const admitted = judge.admit()
+      if ('cause' in admitted) return { cause: admitted.cause }
+      const left = deadline - (await $.clock.now())
+      if (left <= 0) return { cause: TIMED_OUT }
+      const { backend, origin, model } = judge.settings
+      let response: HttpResponse
+      try {
+        response = await $.http.fetch(origin + PATHS[backend], {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + admitted.key, 'Content-Type': 'application/json', Accept: 'application/json', 'user-agent': USER_AGENT },
+          body: JSON.stringify({ model: backend === 'openrouter' ? (OPENROUTER_MODELS.get(model) ?? model) : model, state, questions }),
+          redirect: 'manual',
+          timeoutMs: Math.ceil(left),
+        })
+      } catch (error) {
+        if ((await $.clock.now()) >= deadline) return { cause: TIMED_OUT }
+        failure = { cause: 'judge request failed: ' + oneLine(error) }
+        continue
+      }
+      const failed = `judge request failed: HTTP ${response.status}`
+      if (response.status === 401 || response.status === 403) {
+        judge.stop(failed)
+        return { cause: failed }
+      }
+      if (response.ok) return readReply(response.text, questions)
+      if (!RETRIED.has(response.status)) return { cause: failed }
+      failure = { cause: failed }
     }
-    const failed = `judge request failed: HTTP ${response.status}`
-    if (response.status === 401 || response.status === 403) {
-      judge.stop(failed)
-      return { cause: failed }
-    }
-    return response.ok ? readReply(response.text, questions) : { cause: failed }
+    return failure
   } finally {
     free()
   }
