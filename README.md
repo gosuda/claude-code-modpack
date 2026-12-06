@@ -17,8 +17,8 @@ Claude Code Modpack (`cc-modpack`) adds 17 features to Claude Code: judge review
 - **17 switches, all off.** `plugin.json` declares 17 feature switches, and each is off until you turn it on. Features that send text off your machine or cost money wait for your opt-in.
 - **One menu.** Each switch and its settings are `/config` rows. A value the pack cannot use is refused there, with the reason.
 - **One way out.** Every text a feature sends passes one outbound gate, which replaces the pack's keys and known key formats with a `REDACTED` marker.
-- **No borrowed identity.** A request to the judge or a provider carries the key you set, never Claude Code's credentials, and the user-agent `cc-modpack/0.3.0`.
-- **Checked.** `scripts/verify.sh` passes 600 tests in 26 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
+- **No borrowed identity.** A request to the judge or a provider carries the key you set, never Claude Code's credentials, and the user-agent `cc-modpack/0.4.0`.
+- **Checked.** `scripts/verify.sh` passes 606 tests in 26 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
 
 ```text
 /config      # type cc-modpack, select "Diagrams · cc-modpack", press Space, then Esc
@@ -107,7 +107,7 @@ Seventeen switches. Each name links to how the feature works and where it stops.
 | Switch | What it does | Sends | Costs | Needs |
 |---|---|---|---|---|
 | [Stop gate](#stop-gate) | The judge reviews Claude's last reply when Claude stops, and a clear defect blocks that stop once | The reply, to the judge | Judge calls | A judge key |
-| [Edit scorecard](#edit-scorecard-and-plan-scorecard) | The judge scores each edit, and the scorecard reaches Claude as advice | Each change, to the judge | Judge calls | A judge key |
+| [Edit scorecard](#edit-scorecard-and-plan-scorecard) | The judge scores each edit before it is written; an ERROR refuses it, a WARN reaches Claude as advice | Each change, to the judge | Judge calls | A judge key |
 | [Plan scorecard](#edit-scorecard-and-plan-scorecard) | The judge scores an approved plan, as advice for the next step | The plan, to the judge | Judge calls | A judge key |
 | [Priority review](#priority-review) | `/prio-review [base]` runs 1 to 16 read-only reviewers that rank findings P0 to P3 and give a verdict | The change, to Claude reviewer agents | Claude usage | git |
 | [Stream rules](#stream-rules-and-judged-rules) | Checks tool calls against your rule files, and reminds Claude of a rule its reply broke | Nothing | None | Rule files |
@@ -214,7 +214,7 @@ To check that the keys work, run [`/modpack probe`](#check-your-keys-with-modpac
 
 ## The pack's own rule
 
-The pack never polls any vendor's usage or quota endpoint, never reuses another tool's OAuth token, and never spoofs a client identity. A request to a provider or to the judge carries its key, set by you, and the user-agent `cc-modpack/0.3.0`. Claude Code's own credentials never leave with it.
+The pack never polls any vendor's usage or quota endpoint, never reuses another tool's OAuth token, and never spoofs a client identity. A request to a provider or to the judge carries its key, set by you, and the user-agent `cc-modpack/0.4.0`. Claude Code's own credentials never leave with it.
 
 ## Feature details and limits
 
@@ -226,16 +226,19 @@ Stop gate has the judge review Claude's last reply each time Claude stops. When 
 
 The judge is TypeSafe, or TypeSafe's model through OpenRouter (`Judge · backend`). The reply leaves your machine for that service through the pack's outbound gate (see [Privacy](#privacy)).
 
-A judge failure never blocks. With no key, an HTTP error, a malformed answer or a timeout, the stop goes through, a toast says "review skipped" and why, and `/modpack` keeps the cause. A review waits at most 90 seconds. If you interrupt Claude while a review runs, the wait ends at once and the stop goes through unreviewed. After an HTTP 401 or 403 the judge sends nothing more until the pack reloads.
+A judge failure never blocks. With no key, an HTTP error, a malformed answer or a timeout, the stop goes through, a toast says "review skipped" and why, and `/modpack` keeps the cause. A network error or an HTTP 500, 502, 503 or 504 is sent once more at once. A review waits at most 90 seconds. If you interrupt Claude while a review runs, the wait ends at once and the stop goes through unreviewed. After an HTTP 401 or 403 the judge sends nothing more until the pack reloads.
 
 ### Edit scorecard and Plan scorecard
 
-- Each reviews a call after it ran and never blocks it. Every outcome shows you a notice row whose head names the verdict and its score: `✓ PASS @0.04`, `! WARN @0.42` or `✗ ERROR @0.83`. The score is the highest defect probability the judge gave any dimension. ERROR starts at 0.70. PASS needs a score below 0.30 and "no concern" as the judge's likeliest answer on every dimension, so a WARN can carry a low score when the judge's likeliest answer is a concern.
-- An ERROR or WARN scorecard reaches Claude as the call's context. It ends with a line that says the card comes from the pack's judge, not from you, explains the score, and says what to do: fix each material defect or say why the judge is wrong (ERROR), or check each concern and go on (WARN).
-- Edit scorecard holds an edit's result at most 8 seconds for its scorecard. A later one reaches Claude with its next request. With the `turn-end` cadence, each file gets one review when the turn ends.
+- Every outcome shows you a notice row whose head names the verdict and its score: `✓ PASS @0.04`, `! WARN @0.42` or `✗ ERROR @0.83`. The score is the highest defect probability the judge gave any dimension. ERROR starts at 0.70. PASS needs a score below 0.30 and "no concern" as the judge's likeliest answer on every dimension, so a WARN can carry a low score when the judge's likeliest answer is a concern.
+- Edit scorecard reviews an edit before it is written. An ERROR refuses it, so the file stays as it was, and Claude reads the card as the refusal. The same edit made again goes through unreviewed, so a wrong verdict costs one retry. A WARN lets the edit run and reaches Claude as the call's context.
+- Plan scorecard reviews a plan after you approve it, so its ERROR advises and never refuses.
+- Each card Claude reads ends with a line that says it comes from the pack's judge, not from you, explains the score, and says what to do.
+- The judge rates each change on correctness, completeness, complexity, filler, concurrency, performance and design. Its criteria count a swallowed error or silent fallback, work claimed done but not done, an option or compatibility layer nothing needs, a comment that narrates the change, padded or hedged prose, and a patch around a broken structure.
+- Edit scorecard holds an edit at most 8 seconds for its scorecard. A later one lets the edit run and reaches Claude with its next request. With the `turn-end` cadence, each file gets one review when the turn ends, which never refuses.
 - Plan scorecard reads the plan from ExitPlanMode's result, or from the `.md` file the result names in the `plans` folder of Claude Code's folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`).
 - Edit scorecard skips Claude Code's own bookkeeping in its folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`): transcripts and memory under `projects/`, and plans under `plans/`. A plan goes to Plan scorecard instead, so it is judged once. Every other file in that folder, such as your settings, agents and skills, can be your work, so Edit scorecard reviews it. If the pack cannot place that folder, it reviews the bookkeeping too, and `/modpack` says so.
-- A judge failure never blocks: the call keeps its result, and the notice says why.
+- A judge failure never blocks: the call runs, and the notice says why.
 
 ### Priority review
 
@@ -447,7 +450,7 @@ scripts/verify.sh
 
 `scripts/verify.sh` is the gate. It needs `claude`, `bun`, `sha256sum` and a `grep` with `-P` (GNU grep), and it fetches TypeScript 5.9.3 through `bunx`. It was run on Linux only. A fresh clone also needs `tmux`: `.claude-plugin/types/` is not in git, and only an interactive `claude --plugin-dir` load lays those types, so the script starts one in a private tmux server. Each `claude` run gets a throwaway config folder, so the script never reads or writes your own settings.
 
-It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 600 tests in 26 files.
+It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 606 tests in 26 files.
 
 To try your working copy, start `claude --plugin-dir <path to your clone>`. It loads the pack from disk for that session. An interactive load also lays Claude Code's plugin types in `.claude-plugin/types/`, which `tsc` needs.
 

@@ -82,7 +82,7 @@ export const DIMENSIONS: readonly Dimension[] = [
     id: 'correctness',
     title: 'correctness',
     criteria: [
-      'It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.',
+      'It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.',
       'It works on the main path but mishandles a specific edge case, error path, or boundary value.',
       'No incorrect behavior is visible in it.',
     ],
@@ -91,7 +91,7 @@ export const DIMENSIONS: readonly Dimension[] = [
     id: 'spec_completion',
     title: 'completeness against its stated job, including the request in `request` when that field is present',
     criteria: [
-      'A required part is missing, stubbed, or left as a placeholder, so it does not do its stated job.',
+      'A required part is missing, stubbed, left as a placeholder, or claimed done without being done, so it does not do its stated job.',
       'The main job is done but a named sub-part, caller, test, or document is left unfinished.',
       'Nothing it starts is left unfinished.',
     ],
@@ -100,7 +100,7 @@ export const DIMENSIONS: readonly Dimension[] = [
     id: 'complexity',
     title: 'complexity',
     criteria: [
-      'It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.',
+      'It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.',
       'It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.',
       'It is as simple as the task allows.',
     ],
@@ -109,9 +109,9 @@ export const DIMENSIONS: readonly Dimension[] = [
     id: 'slop',
     title: 'filler and leftovers',
     criteria: [
-      'It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.',
-      'It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.',
-      'It contains no filler, leftovers, or vague names.',
+      'It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.',
+      'It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.',
+      'It contains no filler, leftovers, hedging, or vague names.',
     ],
   },
   {
@@ -136,7 +136,7 @@ export const DIMENSIONS: readonly Dimension[] = [
     id: 'design',
     title: 'design',
     criteria: [
-      'It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.',
+      'It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.',
       'It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.',
       'It fits the surrounding structure and its interfaces are clear.',
     ],

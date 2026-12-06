@@ -69,7 +69,7 @@ const modpack = async ($: Engine): Promise<string> =>
 
 const BLOCK =
   'Stop gate review ERROR @0.95:\n' +
-  '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.\n' +
+  '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.\n' +
   'Judged by stub-judge-1.\n' +
   STOP_ADVICE
 
@@ -121,7 +121,9 @@ test('with no key the review is skipped with a notice, nothing blocks, and /modp
 })
 
 test('a judge failure never blocks: an HTTP error, a refused fetch or a malformed answer each skip with a notice', { options: ON }, async ($, on) => {
-  const answers: (HttpResponse | { readonly deny: string })[] = [respond(500, 'down'), { deny: 'web fetch refused by policy' }, respond(200, '{"answers":{}}')]
+  // A 500 and a refused fetch are each sent twice: a transient failure is sent once more.
+  const refused = { deny: 'web fetch refused by policy' }
+  const answers: (HttpResponse | { readonly deny: string })[] = [respond(500, 'down'), respond(500, 'down'), refused, refused, respond(200, '{"answers":{}}')]
   const seen = world(on, () => answers[seen.requests.length - 1] ?? respond(500, 'none left'))
   for (let n = 0; n < 3; n += 1) expect(await stop($, DONE)).toEqual(BENEATH)
   expect(seen.toasts).toEqual([
@@ -130,7 +132,7 @@ test('a judge failure never blocks: an HTTP error, a refused fetch or a malforme
     'cc-modpack: Stop gate review skipped: judge request failed: cc-modpack: $.http.fetch: web fetch refused by policy.',
     'cc-modpack: Stop gate review skipped: judge answer was malformed.',
   ])
-  expect([seen.requests.length, seen.beneath]).toEqual([3, 3])
+  expect([seen.requests.length, seen.beneath]).toEqual([5, 3])
   const text = await modpack($)
   expect(text).toMatch(/Stop gate +on, fell back: review skipped: judge request failed: HTTP 500/)
   expect(text).toContain('review skipped: judge answer was malformed')
