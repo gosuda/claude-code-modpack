@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { secret, type JudgeBackend, type Provider, type Secret } from './config'
+import { KEY_VARIABLES, secret, type JudgeBackend, type Provider, type Secret } from './config'
 import type { SecretKey } from './features'
 import { oneLine } from './receipts'
 
@@ -19,19 +19,7 @@ export type KeyRead =
 /** The label of the judge key variable's key, in the outbound gate's placeholder and Secret masking's name. */
 export const KEY_VARIABLE_LABEL = 'JUDGE_KEY_VARIABLE'
 
-/**
- * Each key field's own environment variable. While the variable holds a
- * usable key, it is used in place of the field. Each name is also the label
- * of its key in the outbound gate's placeholder and Secret masking's name.
- */
-export const KEY_VARIABLES: { readonly [K in SecretKey]: string } = {
-  typesafe_key: 'TYPESAFE_API_KEY',
-  openrouter_key: 'OPENROUTER_API_KEY',
-  minimax_key: 'MINIMAX_API_KEY',
-  moonshot_key: 'MOONSHOT_API_KEY',
-  zai_key: 'ZAI_API_KEY',
-  deepseek_key: 'DEEPSEEK_API_KEY',
-}
+export { KEY_VARIABLES } from './config'
 
 const READ_TIMEOUT_MS = 2_000
 
@@ -159,3 +147,13 @@ export const ROUTE_KEY_FIELDS: { readonly [P in Provider]: SecretKey } = {
 
 /** The key field the judge uses on each backend. */
 export const JUDGE_KEY_FIELDS: { readonly [B in JudgeBackend]: SecretKey } = { typesafe: 'typesafe_key', openrouter: 'openrouter_key' }
+
+/**
+ * How the person can give a key field a key, for a cause that says none is
+ * set: the key screen, or the field's own variable, with its approval when
+ * key_variables does not list it yet.
+ */
+export function howToSet(env: EnvKeys, field: SecretKey): string {
+  const name = KEY_VARIABLES[field]
+  return 'run /modpack keys, or set ' + name + (env.variable(field) === null ? ' and approve it in /config (Keys · approved variables)' : '')
+}

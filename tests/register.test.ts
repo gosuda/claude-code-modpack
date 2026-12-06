@@ -208,10 +208,10 @@ test('session start toasts a judge with no usable key, and how to set one', { op
   const raised = sessionFloor(on)
   printenvFloor(on, {})
   await startSession($)
-  expect(raised.toasts).toEqual(['cc-modpack: no usable key for Judge (TypeSafe). Run /modpack keys, or set TYPESAFE_API_KEY.'])
+  expect(raised.toasts).toEqual(['cc-modpack: no usable key for Judge (TypeSafe). Run /modpack keys.'])
 })
 
-test("a key field's own variable stands in for it: no toast, and /modpack says the variable's key is used", { options: { stop_gate: true } }, async ($, on) => {
+test("an approved key field's own variable stands in for it: no toast, and /modpack says the variable's key is used", { options: { stop_gate: true, key_variables: 'TYPESAFE_API_KEY' } }, async ($, on) => {
   const raised = sessionFloor(on)
   printenvFloor(on, { TYPESAFE_API_KEY: KEY_FROM_ENV })
   on('settings.read', () => ({ value: {} }))
@@ -223,7 +223,22 @@ test("a key field's own variable stands in for it: no toast, and /modpack says t
   expect(text.includes(KEY_FROM_ENV)).toBe(false)
 })
 
-test('a key in use with neither its field nor its variable says how to set it in /modpack', { options: { stop_gate: true } }, async ($, on) => {
+test('a variable not approved is never read, so its key is never used', { options: { stop_gate: true, typesafe_key: MARKER } }, async ($, on) => {
+  const raised = sessionFloor(on)
+  const read: string[] = []
+  on('process.run', ($$, e) => {
+    read.push(e.argv.join(' '))
+    return { value: { exitCode: 0, stdout: KEY_FROM_ENV + '\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('settings.read', () => ({ value: {} }))
+  await startSession($)
+  await run($, 'modpack')
+  expect(read).toEqual([])
+  expect(raised.toasts).toEqual([])
+  expect((await run($, 'modpack')).text ?? '').toMatch(/\n {2}typesafe_key +set\n/)
+})
+
+test('a key in use with neither its field nor its approved variable says how to set it in /modpack', { options: { stop_gate: true, key_variables: 'TYPESAFE_API_KEY' } }, async ($, on) => {
   sessionFloor(on)
   printenvFloor(on, {})
   on('settings.read', () => ({ value: {} }))

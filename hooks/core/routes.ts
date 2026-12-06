@@ -33,7 +33,7 @@ import type { HttpInit, HttpResponse } from 'claude-code'
 import * as v from '../vendor/valibot/index.mjs'
 import { tuningText } from '../features/model-tuning.lib'
 import type { ModpackConfig, Provider, Routes, Secret } from './config'
-import { KEY_VARIABLES, ROUTE_KEY_FIELDS, type EnvKeys } from './key-variable'
+import { ROUTE_KEY_FIELDS, howToSet, type EnvKeys } from './key-variable'
 import { PLUGIN, VERSION } from './features'
 import type { Outbound } from './outbound'
 import { oneLine } from './receipts'
@@ -571,7 +571,7 @@ export class Router {
   #route(provider: Provider): Route {
     const spec = CATALOG[provider]
     const key = this.key(provider)
-    if (key === null) return failed('no ' + spec.name + ' key is set; run /modpack keys, or set ' + KEY_VARIABLES[ROUTE_KEY_FIELDS[provider]])
+    if (key === null) return failed('no ' + spec.name + ' key is set; ' + howToSet(this.#env, ROUTE_KEY_FIELDS[provider]))
     const model = this.model(provider)
     const listed = spec.models.find((item) => item.id.toLowerCase() === model.toLowerCase())
     return { kind: 'ready', spec, model, limits: listed ?? UNLISTED, key: key.reveal() }

@@ -30,9 +30,9 @@ export const register: Register = (on, options) => {
   const receipts = new Receipts()
   const judgeSet = judgeSettings(parsed.config)
   const routesOn = parsed.config.ask_model.enabled || parsed.config.subagent_routing.enabled
-  // Only the key fields in use have their variables read.
-  const fields = new Set([...(judgeSet === null ? [] : [JUDGE_KEY_FIELDS[judgeSet.backend]]), ...(routesOn ? Object.values(ROUTE_KEY_FIELDS) : [])])
-  const env = new EnvKeys([...fields], judgeSet?.keyVariable ?? null)
+  // Only the variables of key fields in use that key_variables approves are read.
+  const inUse = new Set([...(judgeSet === null ? [] : [JUDGE_KEY_FIELDS[judgeSet.backend]]), ...(routesOn ? Object.values(ROUTE_KEY_FIELDS) : [])])
+  const env = new EnvKeys(parsed.approvedKeyVariables.filter((field) => inUse.has(field)), judgeSet?.keyVariable ?? null)
   const outbound = new Outbound(options, env)
   const routes = routerFor(parsed.config, outbound, env)
   const judge = judgeFor(parsed.config, env, outbound, receipts)

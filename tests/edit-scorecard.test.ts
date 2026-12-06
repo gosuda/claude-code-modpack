@@ -192,7 +192,7 @@ test('with no key nothing is sent, and each edit says the review was skipped', {
   tools(on)
   expect(await edit($, '/w/a.ts', 'a', 'b')).toEqual(OK)
   expect(fake.judged).toEqual([])
-  expect(notices(rows())).toEqual(['Edit scorecard [/w/a.ts]: review skipped: no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY'])
+  expect(notices(rows())).toEqual(['Edit scorecard [/w/a.ts]: review skipped: no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY and approve it in /config (Keys · approved variables)'])
 })
 
 test('a secret in an edit is masked before it leaves the machine', { options: ON }, async ($, on) => {

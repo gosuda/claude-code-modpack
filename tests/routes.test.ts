@@ -337,7 +337,7 @@ test('a refused rewrite names its cause and quotes nothing of the body', () => {
   const router = routerWith({})
   const reason = (result: Rewrite): string => (result.kind === 'refuse' ? result.reason : 'not refused: ' + result.kind)
   const ok = { model: 'm', max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] }
-  expect(reason(routerWith({ zai_key: '' }).rewrite(engineRequest('/v1/messages', ok), 'zai'))).toBe('no Z.ai key is set; run /modpack keys, or set ZAI_API_KEY')
+  expect(reason(routerWith({ zai_key: '' }).rewrite(engineRequest('/v1/messages', ok), 'zai'))).toBe('no Z.ai key is set; run /modpack keys, or set ZAI_API_KEY and approve it in /config (Keys · approved variables)')
   expect(reason(router.rewrite({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'GET' } }, 'zai'))).toBe('routing sends only POST requests')
   expect(reason(router.rewrite(engineRequest('/v1/models', ok), 'zai'))).toBe('routing sends only /v1/messages and its count_tokens')
   expect(reason(router.rewrite({ url: 'https://api.anthropic.com/v1/messages', init: { method: 'POST', body: { base64: 'AAAA' } } }, 'zai'))).toBe('the request body is not text')
@@ -579,7 +579,7 @@ test('complete fails with the cause, and never throws', async () => {
     .toEqual({ kind: 'failed', reason: 'MiniMax answered with no text (stop reason: max_tokens)' })
   const keyless = provider(new Error('must not be called'))
   expect(await routerWith({ ask_model: true, openrouter_key: '' }).complete(keyless.fetch, 'openrouter', { prompt: 'q' }))
-    .toEqual({ kind: 'failed', reason: 'no OpenRouter key is set; run /modpack keys, or set OPENROUTER_API_KEY' })
+    .toEqual({ kind: 'failed', reason: 'no OpenRouter key is set; run /modpack keys, or set OPENROUTER_API_KEY and approve it in /config (Keys · approved variables)' })
   expect(keyless.calls).toHaveLength(0)
 })
 

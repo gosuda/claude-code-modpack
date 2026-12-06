@@ -4,7 +4,7 @@ import { JUDGE_ORIGINS, refusal, type Issue, type ModpackConfig, type ParseResul
 import { FEATURES, GROUPS, PLUGIN, SECRET_KEYS, type OptionKey, type SecretKey } from './features'
 import { hiddenTools, type FeatureContext, type FeatureModules } from './install'
 import { ask, type JudgeClient } from './judge'
-import { KEY_VARIABLES, ROUTE_KEY_FIELDS, readEnvKeys, readKeyVariable, type KeyRead, type KeyVariable } from './key-variable'
+import { KEY_VARIABLES, readEnvKeys, readKeyVariable, type KeyRead, type KeyVariable } from './key-variable'
 import type { Questions } from './judge.lib'
 import { oneLine, type Receipts, type Standing } from './receipts'
 import { CATALOG, type Router } from './routes'
@@ -87,7 +87,7 @@ export function gui(on: On, options: PluginOptions, parsed: ParseResult, modules
     // Before the starts, so Secret masking's masker and the outbound gate hold the keys from the variables.
     await readEnvKeys($, ctx.env)
     const keyless = neededKeyless(parsed.config, ctx)
-    if (keyless.length > 0) $.ui.toast(PLUGIN + ': no usable key for ' + keyless.join(', ') + '. Run /modpack keys, or set ' + keyless.map((name) => NEEDED_VARIABLE[name]).join(', ') + '.')
+    if (keyless.length > 0) $.ui.toast(PLUGIN + ': no usable key for ' + keyless.join(', ') + '. Run /modpack keys.')
     await startFeatures($, parsed.config, receipts)
     // A start that failed hides its tools, and the engine may have asked for the list already.
     $.ui.invalidate('tool.list')
@@ -324,18 +324,12 @@ function openKeys($: EngineInterface): string {
   })
   return [
     'Opening /plugin ' + CONFIGURE + '. The key fields come first: enter a key, leave the other fields as they are, and save. Then run /modpack to check it.',
-    'Keys can come from environment variables instead: ' + Object.values(KEY_VARIABLES).join(', ') + '.',
+    'Keys can come from environment variables instead: ' + Object.values(KEY_VARIABLES).join(', ') + '. The pack reads only those listed in /config under Keys · approved variables.',
   ].join('\n')
 }
 
 /** The judge's name in /modpack rows, by backend. */
 const JUDGE_NAMES = { typesafe: 'Judge (TypeSafe)', openrouter: 'Judge (OpenRouter)' } as const
-/** Each name neededKeyless gives, with the variable that would hold its key. */
-const NEEDED_VARIABLE: { readonly [name: string]: string } = {
-  [JUDGE_NAMES.typesafe]: KEY_VARIABLES.typesafe_key,
-  [JUDGE_NAMES.openrouter]: KEY_VARIABLES.openrouter_key,
-  ...Object.fromEntries(PROVIDERS.map((provider) => [CATALOG[provider].name, KEY_VARIABLES[ROUTE_KEY_FIELDS[provider]]])),
-}
 
 /**
  * What a switched-on feature cannot do without, with no usable key: the

@@ -17,7 +17,7 @@ import {
   type Subject,
   type Verdict,
 } from './judge.lib'
-import { JUDGE_KEY_FIELDS, KEY_VARIABLES, readEnvKeys, type EnvKeys, type ProcessHost } from './key-variable'
+import { JUDGE_KEY_FIELDS, howToSet, readEnvKeys, type EnvKeys, type ProcessHost } from './key-variable'
 import type { Outbound } from './outbound'
 import { oneLine, type Receipts } from './receipts'
 
@@ -117,10 +117,8 @@ export class JudgeClient {
     const { key } = this
     if (key !== null) return { key: key.reveal() }
     const { name } = this.env.judge
-    const own = KEY_VARIABLES[JUDGE_KEY_FIELDS[this.settings.backend]]
-    return {
-      cause: `no usable ${KEY_NAMES[this.settings.backend]} key is set` + (name === null ? '' : `, and $${name} gave none`) + `; run /modpack keys, or set ${own}`,
-    }
+    const how = howToSet(this.env, JUDGE_KEY_FIELDS[this.settings.backend])
+    return { cause: `no usable ${KEY_NAMES[this.settings.backend]} key is set` + (name === null ? '' : `, and $${name} gave none`) + '; ' + how }
   }
 
   /** Stops the judge for the rest of the load. The first stop leaves a receipt. */

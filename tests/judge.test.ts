@@ -520,9 +520,9 @@ test('a gate that throws sends nothing; neither does a judge with no key', async
   const reason = 'the text could not be masked: secret masking has not read its key yet'
   expect(await review(host, client(BASE, new Receipts(), outbound), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason })
   expect(await ask(host, client(BASE, new Receipts(), outbound), { subject: 'x' }, ASKED)).toEqual({ kind: 'unavailable', reason })
-  expect(await review(host, client({ stop_gate: true }), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY' })
+  expect(await review(host, client({ stop_gate: true }), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY and approve it in /config (Keys · approved variables)' })
   const openrouter = { stop_gate: true, judge_backend: 'openrouter', typesafe_key: KEY }
-  expect(await review(host, client(openrouter), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable OpenRouter key is set; run /modpack keys, or set OPENROUTER_API_KEY' })
+  expect(await review(host, client(openrouter), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable OpenRouter key is set; run /modpack keys, or set OPENROUTER_API_KEY and approve it in /config (Keys · approved variables)' })
   expect(sent.length).toBe(0)
 })
 

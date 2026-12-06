@@ -45,6 +45,14 @@ test('judge_key_variable takes a variable name or nothing, and refuses anything 
     expect(judgeOf(bad), bad).toEqual({ variable: null, issues: ['judge_key_variable'] })
   }
 })
+test('key_variables approves only the six key variables, by name, and refuses any other', () => {
+  expect(parse({ key_variables: ' TYPESAFE_API_KEY,ZAI_API_KEY  TYPESAFE_API_KEY ' }).approvedKeyVariables).toEqual(['typesafe_key', 'zai_key'])
+  expect(parse({}).approvedKeyVariables).toEqual([])
+  const bad = parse({ key_variables: 'TYPESAFE_API_KEY, HOME' })
+  expect(bad.approvedKeyVariables).toEqual([])
+  expect(bad.issues.map((issue) => issue.key)).toEqual(['key_variables'])
+})
+
 test('no name reads nothing', async () => {
   const { $, argvs } = host({})
   const variable = new KeyVariable(null)

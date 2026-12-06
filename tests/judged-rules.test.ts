@@ -244,7 +244,7 @@ test('with no key nothing is sent, and the cause shows once', { options: { judge
   await reply($, 'CLAIM two')
   await clock.settle()
   expect(asked).toEqual([])
-  expect(rows()).toEqual([{ kind: 'notice', text: "Judged rules did not judge Claude's reply: no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY.", agentId: undefined }])
+  expect(rows()).toEqual([{ kind: 'notice', text: "Judged rules did not judge Claude's reply: no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY and approve it in /config (Keys · approved variables).", agentId: undefined }])
 })
 
 test('the content sent passes the outbound gate, then the cap, so a pack key never leaves, whole or cut', { options: ON }, async ($, on) => {

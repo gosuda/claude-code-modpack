@@ -308,7 +308,7 @@ type Failure = {
 
 const continued = body(MARK, { thread: { type: 'continue', previous_message_id: 'msg_1' }, messages: [{ role: 'user', content: 'and then?' }] })
 const FAILURES: readonly Failure[] = [
-  { name: 'no key', options: { subagent_routing: true, subagent_routing_explore_route: 'minimax' }, text: body(MARK), answer: () => STREAM, reason: 'no MiniMax key is set; run /modpack keys, or set MINIMAX_API_KEY', sentTo: [] },
+  { name: 'no key', options: { subagent_routing: true, subagent_routing_explore_route: 'minimax' }, text: body(MARK), answer: () => STREAM, reason: 'no MiniMax key is set; run /modpack keys, or set MINIMAX_API_KEY and approve it in /config (Keys · approved variables)', sentTo: [] },
   {
     name: 'a continued conversation, with its fix',
     options: ON,

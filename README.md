@@ -18,7 +18,7 @@ Claude Code Modpack (`cc-modpack`) adds 17 features to Claude Code: judge review
 - **One menu.** Each switch and its settings are `/config` rows. A value the pack cannot use is refused there, with the reason.
 - **One way out.** Every text a feature sends passes one outbound gate, which replaces the pack's keys and known key formats with a `REDACTED` marker.
 - **No borrowed identity.** A request to the judge or a provider carries the key you set, never Claude Code's credentials, and the user-agent `cc-modpack/0.1.0`.
-- **Checked.** `scripts/verify.sh` passes 598 tests in 26 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
+- **Checked.** `scripts/verify.sh` passes 600 tests in 26 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
 
 ```text
 /config      # type cc-modpack, select "Diagrams · cc-modpack", press Space, then Esc
@@ -187,7 +187,7 @@ Keys go to Claude Code's secure storage, never to `settings.json`.
 
 ### Or set environment variables
 
-Each key field has its own variable. While the variable holds a value, the pack uses it in place of the field; while it is unset or empty, the pack uses the field.
+Each key field has its own variable. The pack reads a variable only after you approve it: list its name in `/config` under `Keys · approved variables`, such as `TYPESAFE_API_KEY, OPENROUTER_API_KEY`. The list is empty by default, so a key you set for another tool or account is never used by surprise. While an approved variable holds a value, the pack uses it in place of the field; while it is unset or empty, the pack uses the field. A variable not on the list is never read.
 
 | Key field | Variable |
 |---|---|
@@ -198,11 +198,11 @@ Each key field has its own variable. While the variable holds a value, the pack 
 | Z.ai | `ZAI_API_KEY` |
 | DeepSeek | `DEEPSEEK_API_KEY` |
 
-Set the variable where you start Claude Code, such as `export TYPESAFE_API_KEY=…` in your shell profile. The pack reads a variable only while a switched-on feature uses its key, once per session, with `printenv` (PowerShell where `printenv` cannot start, as on Windows). After you change a variable, run `/reload-plugins` or start a new session. `/modpack` says when a variable's key is in use, never its value. Secret masking and the outbound gate hide these keys as they hide the key fields.
+Set the variable where you start Claude Code, such as `export TYPESAFE_API_KEY=…` in your shell profile. The pack reads an approved variable only while a switched-on feature uses its key, once per session, with `printenv` (PowerShell where `printenv` cannot start, as on Windows). After you change a variable, run `/reload-plugins` or start a new session. `/modpack` says when a variable's key is in use, never its value. Secret masking and the outbound gate hide these keys as they hide the key fields.
 
-To read the judge's key from a variable with another name, set `Judge · key variable` in `/config` to its name. While that variable holds a value, the judge uses it before the backend's own variable and the key field. Only your user settings can set the name, so a project cannot point the judge at another variable.
+To read the judge's key from a variable with another name, set `Judge · key variable` in `/config` to its name. While that variable holds a value, the judge uses it before the backend's own variable and the key field. Naming it there is its approval. Only your user settings can set these options, so a project cannot approve a variable or point the judge at another one.
 
-When a switched-on feature needs a key that neither its field nor its variable holds, a toast at session start names it: the judge, each provider a Subagent routing route names, and Ask model's default route.
+When a switched-on feature needs a key that neither its field nor an approved variable holds, a toast at session start names it: the judge, each provider a Subagent routing route names, and Ask model's default route.
 
 | Key | Used by |
 |---|---|
@@ -446,7 +446,7 @@ scripts/verify.sh
 
 `scripts/verify.sh` is the gate. It needs `claude`, `bun`, `sha256sum` and a `grep` with `-P` (GNU grep), and it fetches TypeScript 5.9.3 through `bunx`. It was run on Linux only. A fresh clone also needs `tmux`: `.claude-plugin/types/` is not in git, and only an interactive `claude --plugin-dir` load lays those types, so the script starts one in a private tmux server. Each `claude` run gets a throwaway config folder, so the script never reads or writes your own settings.
 
-It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 598 tests in 26 files.
+It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 600 tests in 26 files.
 
 To try your working copy, start `claude --plugin-dir <path to your clone>`. It loads the pack from disk for that session. An interactive load also lays Claude Code's plugin types in `.claude-plugin/types/`, which `tsc` needs.
 

@@ -1035,7 +1035,7 @@ const OWN_KEYS = { typesafe_key: 'ts1.' + BODY, openrouter_key: 'or1.' + BODY, m
 
 test(
   'every labelled name the pack can set is set and read under its own name, and a name past them goes into the command as an export line',
-  { options: { secret_masking: true, secret_masking_extra_patterns: 'pw-[a-z]{8,}', ...OWN_KEYS, stop_gate: true, ask_model: true, judge_key_variable: 'JUDGE_KEY' } },
+  { options: { secret_masking: true, secret_masking_extra_patterns: 'pw-[a-z]{8,}', ...OWN_KEYS, stop_gate: true, ask_model: true, judge_key_variable: 'JUDGE_KEY', key_variables: Object.values(KEY_VARIABLES).join(', ') } },
   async ($, on) => {
     const calls: EnvCalls = { sets: [], gets: [] }
     const vars = world(on, {}, {}, calls)

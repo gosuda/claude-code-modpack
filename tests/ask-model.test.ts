@@ -214,7 +214,7 @@ test('ask_model refuses an input it cannot read, with the reason, and sends noth
 
 test('a route with no key fails with the cause and sends nothing', { options: ON }, async ($, on) => {
   const sent = provider(on)
-  expect(await ask($, { prompt: 'Hello', route: 'minimax' })).toMatchObject({ isError: true, text: 'no MiniMax key is set; run /modpack keys, or set MINIMAX_API_KEY' })
+  expect(await ask($, { prompt: 'Hello', route: 'minimax' })).toMatchObject({ isError: true, text: 'no MiniMax key is set; run /modpack keys, or set MINIMAX_API_KEY and approve it in /config (Keys · approved variables)' })
   expect(sent).toEqual([])
 })
 
