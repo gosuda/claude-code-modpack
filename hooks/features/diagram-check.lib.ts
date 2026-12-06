@@ -1,5 +1,6 @@
 import * as v from '../vendor/valibot/index.mjs'
 import type { CheckResult, Diagnostic, Engine } from '../core/diagram'
+import { NARROW_COLUMNS } from './diagrams.lib'
 
 // Pure logic of Diagram check: the check_diagram tool's text and the file
 // check's verdict. The wiring is diagram-check.ts.
@@ -11,7 +12,7 @@ const MAX_LISTED = 20
 /** What the model reads about check_diagram. */
 export const DESCRIPTION: string =
   'Checks a D2 or nomnoml diagram source without drawing it. Answers with each error and warning at line:column, ' +
-  'then the number of shapes and edges where the engine gives them. Check a diagram before you show it or write it ' +
+  'then the number of shapes and edges where the engine gives them, and for a clean D2 diagram the width of its text drawing in columns. Check a diagram before you show it or write it ' +
   'to a file, fix what it reports, and check again. D2 runs the installed d2 with no local files, so it does not ' +
   'follow an import (@file) and checks nothing past one. nomnoml gives the line where its parser stopped, which can ' +
   'be past the mistake. A source over 65,536 characters is not checked.'
@@ -127,8 +128,20 @@ export function verdict(result: CheckResult): Verdict {
   }
 }
 
-/** check_diagram's answer: errors and warnings at line:column, then counts where known. Never a picture. */
-export function report(engine: Engine, result: CheckResult): string {
+/**
+ * The line on a D2 text drawing's width, which a terminal that shows no
+ * pictures draws in place of one, and replaces with the source past NARROW_COLUMNS.
+ */
+export function widthLine(width: number): string {
+  if (width <= NARROW_COLUMNS) return `Text drawing: ${plural(width, 'column')} wide, within the ${NARROW_COLUMNS} a reply column leaves.`
+  return (
+    `Too wide: the text drawing is ${plural(width, 'column')} wide, over the ${NARROW_COLUMNS} a reply column leaves, so a terminal that shows no pictures shows the source instead. ` +
+    'Lay it out top to bottom with at most three shapes side by side, shorten each label line to about 20 characters, or split the diagram, then check again.'
+  )
+}
+
+/** check_diagram's answer: errors and warnings at line:column, then counts where known, then the text drawing's width where measured. Never a picture. */
+export function report(engine: Engine, result: CheckResult, width: number | null = null): string {
   const language = LANGUAGE[engine]
   switch (result.kind) {
     case 'unavailable':
@@ -144,6 +157,7 @@ export function report(engine: Engine, result: CheckResult): string {
         )
       }
       if (result.counts !== undefined) lines.push(`${plural(result.counts.shapes, 'shape')}, ${plural(result.counts.edges, 'edge')}.`)
+      if (width !== null) lines.push(widthLine(width))
       return lines.join('\n')
     }
     default: {

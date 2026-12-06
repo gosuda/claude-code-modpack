@@ -1,6 +1,7 @@
 import type { On, ProcessRunResult } from 'claude-code'
 import { expect, mock, test, type Engine, type Plugin } from 'claude-code/testing'
-import { afterEdit, engineOf, readInput, refusal, report, verdict } from '../hooks/features/diagram-check.lib'
+import { afterEdit, engineOf, readInput, refusal, report, verdict, widthLine } from '../hooks/features/diagram-check.lib'
+import { NARROW_COLUMNS } from '../hooks/features/diagrams.lib'
 
 const TOOL = 'mcp__cc-modpack__check_diagram'
 const ON = { diagrams: true, diagram_check: true } as const
@@ -17,18 +18,26 @@ const VALIDATE_IMPORTS =
   '{"format_version":"1.0","valid":false,"error_count":1,"warning_count":0,"diagnostics":[{"severity":"error","file":"-","line":2,"column":4,"end_line":2,"end_column":10,"message":"failed to import \\"other.d2\\": localfile: access denied: local-file access is disabled"}]}'
 // d2's markup for three shapes and two edges, cut to what the count reads.
 const SVG_3_2 = '<svg><g class="shape"/><g class="shape"/><g class="shape"/><path class="connection stroke-B1"/><path class="connection stroke-B1"/></svg>'
+// d2's text drawing of three shapes side by side takes 19 columns, and WIDE's long label 100.
+const TEXT_3 = '┌───┐  ┌───┐  ┌───┐\n│ a │  │ b │  │ c │\n└───┘  └───┘  └───┘\n'
+const WIDE = 'a: "' + 'x'.repeat(96) + '"\n'
+const TEXT_WIDE = '┌' + '─'.repeat(98) + '┐\n│ ' + 'x'.repeat(96) + ' │\n└' + '─'.repeat(98) + '┘\n'
 const ENOENT = 'ENOENT: Executable not found in $PATH: "d2"'
 const ERROR_LINE = 'error at 2:4: maps must be terminated with }'
 
 const ran = (stdout: string, exitCode = 0): ProcessRunResult => ({ exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false })
 
-/** A d2 that answers validate by the source it is given and renders SVG_3_2; or, missing, refuses to start. Records each source it read. */
-function d2(on: On, options: { readonly missing?: boolean } = {}): string[] {
-  const read: string[] = []
+/** A d2 that answers validate by the source it is given, renders SVG_3_2 and draws TEXT_3 (TEXT_WIDE for WIDE); or, missing, refuses to start. Records each source it read, and each layout a drawing asked for. */
+function d2(on: On, options: { readonly missing?: boolean } = {}): string[] & { layouts: string[] } {
+  const read: string[] & { layouts: string[] } = Object.assign([], { layouts: [] })
   on('process.run', ($$, e) => {
     const source = e.init?.stdin ?? ''
     read.push(source)
     if (options.missing === true) return { deny: ENOENT }
+    if (e.argv.includes('txt')) {
+      read.layouts.push(e.argv[e.argv.indexOf('--layout') + 1] ?? '')
+      return { value: ran(source === WIDE ? TEXT_WIDE : TEXT_3) }
+    }
     if (!e.argv.includes('validate')) return { value: ran(SVG_3_2) }
     // An unclosed map stands for any broken source; d2 reports BROKEN's error.
     if (source.includes('{') && !source.includes('}')) return { value: ran(VALIDATE_BROKEN, 1) }
@@ -125,10 +134,19 @@ test('check_diagram returns a seeded D2 syntax error at its line and column, as 
   expect(read).toEqual([BROKEN])
 })
 
-test('check_diagram gives warnings, then the shape and edge counts of a clean D2 diagram', { options: ON }, async ($, on) => {
+test('check_diagram gives warnings, then the shape and edge counts and the text drawing width of a clean D2 diagram', { options: ON }, async ($, on) => {
   const read = d2(on)
-  expect(await checkDiagram($, 'd2', CLEAN)).toEqual({ result: 'D2: no errors, no warnings.\n3 shapes, 2 edges.' })
-  expect(read).toEqual([CLEAN, CLEAN])
+  expect(await checkDiagram($, 'd2', CLEAN)).toEqual({ result: 'D2: no errors, no warnings.\n3 shapes, 2 edges.\n' + widthLine(19) })
+  expect(read).toEqual([CLEAN, CLEAN, CLEAN])
+  expect(read.layouts).toEqual(['dagre'])
+})
+
+test("check_diagram says when a D2 diagram's text drawing is too wide for a reply, laid out as Diagrams lays it out", { options: { ...ON, diagrams_d2_layout: 'elk' } }, async ($, on) => {
+  const read = d2(on)
+  const { result } = await checkDiagram($, 'd2', WIDE)
+  expect(result).toBe('D2: no errors, no warnings.\n3 shapes, 2 edges.\n' + widthLine(100))
+  expect(result).toContain('Too wide: the text drawing is 100 columns wide, over the 76 a reply column leaves')
+  expect(read.layouts).toEqual(['elk'])
 })
 
 test('check_diagram checks nomnoml in this process', { options: ON }, async ($, on) => {
@@ -320,6 +338,15 @@ test('verdict: only an error the source holds refuses', () => {
   expect(verdict({ kind: 'checked', errors: [at('bad'), imported], warnings: [] })).toEqual({ kind: 'refuse', errors: [at('bad')] })
   expect(verdict({ kind: 'checked', errors: [imported], warnings: [] })).toEqual({ kind: 'unchecked', reason: 'it imports a file, and the check reads no local files' })
   expect(verdict({ kind: 'unavailable', reason: 'r' })).toEqual({ kind: 'unchecked', reason: 'r' })
+})
+
+test('widthLine says a drawing fits up to NARROW_COLUMNS and how to narrow it past that', () => {
+  expect(NARROW_COLUMNS).toBe(76)
+  expect(widthLine(76)).toBe('Text drawing: 76 columns wide, within the 76 a reply column leaves.')
+  expect(widthLine(77)).toBe(
+    'Too wide: the text drawing is 77 columns wide, over the 76 a reply column leaves, so a terminal that shows no pictures shows the source instead. Lay it out top to bottom with at most three shapes side by side, shorten each label line to about 20 characters, or split the diagram, then check again.',
+  )
+  expect(report('nomnoml', { kind: 'checked', errors: [], warnings: [] })).toBe('nomnoml: no errors, no warnings.')
 })
 
 test('report and refusal list 20 findings, then count the rest', () => {

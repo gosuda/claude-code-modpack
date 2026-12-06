@@ -1,9 +1,10 @@
 import type { EngineInterface, On, ToolCallInput } from 'claude-code'
-import { check } from '../core/diagram'
+import { check, render, type Engine } from '../core/diagram'
 import { PLUGIN } from '../core/features'
 import type { Enabled, FeatureContext } from '../core/install'
 import { oneLine } from '../core/receipts'
 import { afterEdit, DESCRIPTION, engineOf, INPUT_SCHEMA, readInput, refusal, report, verdict, type After } from './diagram-check.lib'
+import { alignWide, textWidth } from './diagrams.lib'
 import { holdsPlaceholder } from './secret-masking.lib'
 
 const NAME = 'check_diagram'
@@ -31,7 +32,8 @@ export function installDiagramCheck(on: On, settings: Enabled<'diagram_check'>, 
     const { engine, source } = input
     const result = await check($, engine, source)
     if (result.kind === 'unavailable') fellBack(`check_diagram could not check a ${engine} diagram: ${result.reason}`)
-    return { result: report(engine, result) }
+    const isClean = result.kind === 'checked' && result.errors.length === 0
+    return { result: report(engine, result, isClean ? await drawingWidth($, engine, source, settings.d2Layout) : null) }
   }).catch(($, e, next) => {
     fellBack('check_diagram failed: ' + oneLine(next.error.message ?? next.error.kind))
     return { deny: 'check_diagram could not run. /modpack shows why.' }
@@ -71,6 +73,17 @@ export function installDiagramCheck(on: On, settings: Enabled<'diagram_check'>, 
     fellBack('a file check failed, so a write went through unchecked: ' + oneLine(next.error.message ?? next.error.kind))
     return next(e)
   })
+}
+
+/**
+ * The cells the text drawing of a D2 source takes, laid out as Diagrams lays
+ * it out, its wide labels on the grid; null for nomnoml, which has none, or
+ * when d2 draws none.
+ */
+async function drawingWidth($: EngineInterface, engine: Engine, source: string, layout: 'dagre' | 'elk'): Promise<number | null> {
+  if (engine !== 'd2') return null
+  const drawn = await render($, 'd2', source, 'text', { layout })
+  return drawn.kind === 'text' ? textWidth(alignWide(drawn.text.trimEnd())) : null
 }
 
 /** Registers check_diagram, read-only, with its schema in the prompt. */
