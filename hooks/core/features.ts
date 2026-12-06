@@ -15,7 +15,7 @@ export const VERSION = '0.1.0'
 
 export const GROUPS = {
   judge: {
-    settings: ['judge_backend', 'judge_model', 'judge_base_url'],
+    settings: ['judge_backend', 'judge_model', 'judge_base_url', 'judge_key_variable'],
     secrets: ['typesafe_key', 'openrouter_key'],
   },
   rules: {

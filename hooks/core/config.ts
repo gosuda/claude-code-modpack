@@ -52,7 +52,10 @@ export type Judge = {
   readonly model: string
   /** judge_base_url when set, else the backend's own origin. */
   readonly origin: string
+  /** The backend's key field. A key from keyVariable, once read, takes its place (core/key-variable.ts). */
   readonly key: Secret | null
+  /** judge_key_variable: the environment variable to read the key from, or null. */
+  readonly keyVariable: string | null
 }
 
 /** `model: null` means the provider catalog's default model. */
@@ -190,10 +193,16 @@ function catalogModel(raw: string): Parsed<string | null> {
   return raw.trim() === '' ? ok(null) : modelId(raw)
 }
 
-function secret(raw: string): Parsed<Secret | null> {
+export function secret(raw: string): Parsed<Secret | null> {
   const key = raw.trim()
   if (key === '') return ok(null)
   return /^[\x21-\x7e]{1,1024}$/.test(key) ? ok(new Secret(key)) : no('is not a usable key: use printable ASCII with no spaces')
+}
+
+function variableName(raw: string): Parsed<string | null> {
+  const name = raw.trim()
+  if (name === '') return ok(null)
+  return /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name) ? ok(name) : no('must be a variable name: a letter or _, then letters, digits and _')
 }
 
 function judgeOrigin(raw: string): Parsed<string | null> {
@@ -324,6 +333,7 @@ const DECLARED = {
   judge_backend: field('typesafe', choice(BACKENDS)),
   judge_model: field('jev-1.14.0', text(modelId)),
   judge_base_url: field('', text(judgeOrigin)),
+  judge_key_variable: field('', text(variableName)),
   edit_scorecard: field(false, toggle),
   edit_scorecard_cadence: field('each-edit', choice(CADENCES)),
   plan_scorecard: field(false, toggle),
@@ -426,7 +436,7 @@ export function parse(options: Readonly<Record<string, unknown>>): ParseResult {
   const origin = read('judge_base_url') ?? JUDGE_ORIGINS[backend]
   const openrouterKey = read('openrouter_key')
   const judgeKeys: { readonly [B in JudgeBackend]: Secret | null } = { typesafe: read('typesafe_key'), openrouter: openrouterKey }
-  const judge: Judge = { backend, model: read('judge_model'), origin, key: judgeKeys[backend] }
+  const judge: Judge = { backend, model: read('judge_model'), origin, key: judgeKeys[backend], keyVariable: read('judge_key_variable') }
   const routes: Routes = {
     minimax: { model: read('routes_minimax_model'), key: read('minimax_key') },
     moonshot: { model: read('routes_moonshot_model'), key: read('moonshot_key') },

@@ -2,6 +2,7 @@ import type { AgentInfo, FsEntry, HttpResponse, On, ToolCallResult } from 'claud
 import { expect, mock, test, type Engine, type MockClock } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
 import { JudgeClient } from '../hooks/core/judge'
+import { KeyVariable } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
 import { utf8Length } from '../hooks/core/judge.lib'
 import { parseRule, type Rule } from '../hooks/core/rules.lib'
@@ -282,9 +283,9 @@ test('the install refuses to run without a judge or a rule book, before it regis
   const fellBack = (note: string): void => {
     notes.push(note)
   }
-  expect(() => installJudgedRules(on, settings, fellBack, { outbound, ownKeys: [] })).toThrow('no judge was set up for this load')
-  const judge = new JudgeClient(settings.judge, outbound, () => {})
-  expect(() => installJudgedRules(on, settings, fellBack, { outbound, ownKeys: [], judge })).toThrow('no rule book was set up for this load')
+  expect(() => installJudgedRules(on, settings, fellBack, { outbound, ownKeys: [], keyVariable: new KeyVariable(null) })).toThrow('no judge was set up for this load')
+  const judge = new JudgeClient(settings.judge, new KeyVariable(null), outbound, () => {})
+  expect(() => installJudgedRules(on, settings, fellBack, { outbound, ownKeys: [], keyVariable: new KeyVariable(null), judge })).toThrow('no rule book was set up for this load')
   expect(notes).toEqual([])
 })
 

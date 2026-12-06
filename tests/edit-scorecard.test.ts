@@ -1,6 +1,7 @@
 import type { HttpResponse, On, ToolCallResult } from 'claude-code'
 import { expect, mock, test, type Engine, type MockClock } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
+import { KeyVariable } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
 import { renderScorecard, type Answers, type Verdict } from '../hooks/core/judge.lib'
 import { installEditScorecard } from '../hooks/features/edit-scorecard'
@@ -368,7 +369,7 @@ test('the install refuses to run without a judge, before it registers any hook',
   const settings = config.edit_scorecard
   if (!settings.enabled) throw new Error('Edit scorecard should be on')
   const notes: string[] = []
-  expect(() => installEditScorecard(on, settings, (note) => notes.push(note), { outbound: new Outbound({}), ownKeys: [] })).toThrow('no judge was set up for this load')
+  expect(() => installEditScorecard(on, settings, (note) => notes.push(note), { outbound: new Outbound({}), ownKeys: [], keyVariable: new KeyVariable(null) })).toThrow('no judge was set up for this load')
   expect(notes).toEqual([])
 })
 

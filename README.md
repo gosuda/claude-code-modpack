@@ -18,7 +18,7 @@ Claude Code Modpack (`cc-modpack`) adds 17 features to Claude Code: judge review
 - **One menu.** Each switch and its settings are `/config` rows. A value the pack cannot use is refused there, with the reason.
 - **One way out.** Every text a feature sends passes one outbound gate, which replaces the pack's keys and known key formats with a `REDACTED` marker.
 - **No borrowed identity.** A request to the judge or a provider carries the key you set, never Claude Code's credentials, and the user-agent `cc-modpack/0.1.0`.
-- **Checked.** `scripts/verify.sh` passes 582 tests in 25 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
+- **Checked.** `scripts/verify.sh` passes 592 tests in 26 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
 
 ```text
 /config      # type cc-modpack, select "Diagrams · cc-modpack", press Space, then Esc
@@ -176,6 +176,8 @@ Change every other setting in `/config`, not on that screen. The screen skips th
 
 Keys go to Claude Code's secure storage, never to `settings.json`.
 
+The judge's key can come from an environment variable instead. Set `Judge · key variable` in `/config` to the variable's name, such as `TYPESAFE_API_KEY`. The pack reads the variable once per session, with `printenv` (PowerShell where `printenv` cannot start, as on Windows). While it holds a value, the judge uses that value in place of the key field; while it is unset or empty, the judge uses the key field. After you change the variable, run `/reload-plugins` or start a new session. `/modpack` says which key the judge uses, never its value. Secret masking and the outbound gate hide that key as they hide the key fields. Only your user settings can set the name, so a project cannot point the judge at another variable.
+
 | Key | Used by |
 |---|---|
 | TypeSafe | The judge, with `Judge · backend` set to `typesafe` (the default) |
@@ -306,7 +308,7 @@ Secret masking hides keys and tokens from Claude. Each one becomes the name of a
 #### Where the real value can still show
 
 - On screen, for a file write outside the project folder. Edit, Write and NotebookEdit get the real value written into the file's content, never into its path. In auto mode, such a write inside the project folder runs without asking, whether Claude calls the tool or a script does. One outside the project folder asks, and the diff in its prompt shows the value.
-- On screen, for a name past the pool. The pack can set four names per kind of secret, one per pack key, and 32 without a label. A command that uses a name past those carries the value in an `export` line, so in auto mode it asks and its prompt shows the value, and `claude -p` in auto mode refuses it; `/modpack` says so.
+- On screen, for a name past the pool. The pack can set four names per kind of secret, one per pack key and one for the judge's key variable, and 32 without a label. A command that uses a name past those carries the value in an `export` line, so in auto mode it asks and its prompt shows the value, and `claude -p` in auto mode refuses it; `/modpack` says so.
 - In `claude -p` output. When a Write that restores a secret is refused at its approval step, the stream-json output carries the real value: `result.permission_denials` holds the refused call's input. The transcript does not.
 - In the transcript, for a command a Code Mode script builds from an unmasked value. It runs with the value in it, and the transcript keeps the script's calls as Claude Code recorded them, value included (see With Code Mode on, below).
 
@@ -402,6 +404,7 @@ Each check below needs something this build did not have. [docs/spikes.md](docs/
 - Desktop and VS Code. Diagrams drawn as SVG in replies and the Mermaid notice passed only the plugin test kit. They need a desktop session and a VS Code session. The `SendUserFile` guard passed only the kit too, because no session run here offered that tool.
 - Pictures in a real terminal. No one has looked at a diagram drawn as a picture in kitty, Ghostty or iTerm2. That needs a person at such a terminal.
 - Fonts inside Claude Code. The font finder ran outside Claude Code, in Bun on Ubuntu, with real fontconfig, real font files and the vendored resvg: Korean, Japanese, Chinese, Thai, Hebrew and Arabic labels, arrows and check marks drew. Inside Claude Code, `fc-list` and a font read in ranges passed only fakes. No one has checked the font paths for macOS and Windows.
+- The judge's key variable inside Claude Code. Reading `Judge · key variable` passed only fakes in the plugin test kit. No one has run it in a Claude Code session, or its PowerShell path on Windows.
 
 ## Development
 
@@ -415,7 +418,7 @@ scripts/verify.sh
 
 `scripts/verify.sh` is the gate. It needs `claude`, `bun`, `sha256sum` and a `grep` with `-P` (GNU grep), and it fetches TypeScript 5.9.3 through `bunx`. It was run on Linux only. A fresh clone also needs `tmux`: `.claude-plugin/types/` is not in git, and only an interactive `claude --plugin-dir` load lays those types, so the script starts one in a private tmux server. Each `claude` run gets a throwaway config folder, so the script never reads or writes your own settings.
 
-It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 582 tests in 25 files.
+It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 592 tests in 26 files.
 
 To try your working copy, start `claude --plugin-dir <path to your clone>`. It loads the pack from disk for that session. An interactive load also lays Claude Code's plugin types in `.claude-plugin/types/`, which `tsc` needs.
 

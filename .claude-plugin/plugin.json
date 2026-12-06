@@ -78,6 +78,12 @@
       "description": "Empty uses the backend's own origin: https://api.typesafe.ai or https://openrouter.ai.",
       "default": ""
     },
+    "judge_key_variable": {
+      "type": "string",
+      "title": "Judge · key variable",
+      "description": "The name of an environment variable that holds the judge's key, such as TYPESAFE_API_KEY. Read once per session; when it is set, it is used in place of the key field.",
+      "default": ""
+    },
     "edit_scorecard": {
       "type": "boolean",
       "title": "Edit scorecard",

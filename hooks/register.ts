@@ -2,7 +2,8 @@ import type { Register } from 'claude-code'
 import { parse } from './core/config'
 import { gui } from './core/gui'
 import { install, ownKeys, type FeatureContext, type FeatureModules } from './core/install'
-import { judgeFor } from './core/judge'
+import { judgeFor, judgeSettings } from './core/judge'
+import { KeyVariable } from './core/key-variable'
 import { Outbound } from './core/outbound'
 import { Receipts } from './core/receipts'
 import { routerFor } from './core/routes'
@@ -27,13 +28,15 @@ import { installTurnWatchdog } from './features/turn-watchdog'
 export const register: Register = (on, options) => {
   const parsed = parse(options)
   const receipts = new Receipts()
-  const outbound = new Outbound(options)
+  const keyVariable = new KeyVariable(judgeSettings(parsed.config)?.keyVariable ?? null)
+  const outbound = new Outbound(options, keyVariable)
   const routes = routerFor(parsed.config, outbound)
-  const judge = judgeFor(parsed.config, outbound, receipts)
+  const judge = judgeFor(parsed.config, keyVariable, outbound, receipts)
   const rules = rulesFor(parsed.config, receipts)
   const ctx: FeatureContext = {
     outbound,
     ownKeys: ownKeys(options),
+    keyVariable,
     ...(routes === null ? {} : { routes }),
     ...(judge === null ? {} : { judge }),
     ...(rules === null ? {} : { rules }),

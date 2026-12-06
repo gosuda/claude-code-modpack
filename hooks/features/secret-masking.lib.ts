@@ -3,6 +3,7 @@ import * as v from '../vendor/valibot/index.mjs'
 import type { RE2JS } from '../vendor/re2js/index.js'
 import { SECRET_KEYS } from '../core/features'
 import type { OwnKey } from '../core/install'
+import { KEY_VARIABLE_LABEL, type KeyRead } from '../core/key-variable'
 import { FORMATS, spans as formatSpans, type Span } from '../core/outbound'
 
 // The tag and its retry on a tag another value holds are ported from omp2
@@ -105,9 +106,10 @@ export const PATTERN_LABEL = 'PATTERN'
 
 const numbered = (prefix: string, count: number): readonly string[] => Array.from({ length: count }, (_, index) => prefix + (index + 1))
 
-/** Every name the pack can set as a variable: one per own key, four per other label, and 32 without a label. */
+/** Every name the pack can set as a variable: one per own key and for the judge's key variable, four per other label, and 32 without a label. */
 export const SETTABLE_NAMES: readonly string[] = [
   ...SECRET_KEYS.map((key) => 'CCMP_' + key.toUpperCase() + '_1'),
+  'CCMP_' + KEY_VARIABLE_LABEL + '_1',
   ...[...FORMATS.map((format) => format.label), PATTERN_LABEL].flatMap((label) => numbered('CCMP_' + label + '_', NAMES_PER_LABEL)),
   ...numbered('CCMP_', NAMES_UNLABELLED),
 ]
@@ -138,6 +140,12 @@ export function references(command: string): { readonly names: readonly string[]
 export type Detector =
   | { readonly kind: 'literal'; readonly label: string; readonly value: string }
   | { readonly kind: 'pattern'; readonly label: string; readonly pattern: RE2JS; readonly group: 0 | 1 }
+
+/** The own keys with the key the judge's key variable gave, if any, longest first. */
+export function withVariableKey(ownKeys: readonly OwnKey[], read: KeyRead): readonly OwnKey[] {
+  if (read.kind !== 'set') return ownKeys
+  return [...ownKeys, { label: KEY_VARIABLE_LABEL, value: read.key.reveal() }].sort((a, b) => b.value.length - a.value.length)
+}
 
 /**
  * The detectors in the order they run: the pack's own keys by value, longest

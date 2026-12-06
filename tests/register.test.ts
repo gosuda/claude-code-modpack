@@ -4,6 +4,7 @@ import { parse } from '../hooks/core/config'
 import { FEATURES } from '../hooks/core/features'
 import { gui } from '../hooks/core/gui'
 import { hiddenTools, install, ownKeys, type FeatureContext, type FeatureModules } from '../hooks/core/install'
+import { KeyVariable } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
 import { Receipts } from '../hooks/core/receipts'
 import { startOne } from '../hooks/core/start'
@@ -17,7 +18,7 @@ const run = ($: Engine, command: string) =>
 const set = ($: Engine, key: string, value: string | number | boolean) =>
   $.config.set({ key, value, previous: value, provider: { plugin: 'engine', tier: 'core' }, origin: { kind: 'composer' } })
 
-const context = (): FeatureContext => ({ outbound: new Outbound({}), ownKeys: [] })
+const context = (): FeatureContext => ({ outbound: new Outbound({}), ownKeys: [], keyVariable: new KeyVariable(null) })
 
 test('install: an off feature registers nothing, an on one its hook and the load context, and a throw leaves a receipt while the rest install', async ($, on) => {
   const receipts = new Receipts()

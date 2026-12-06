@@ -2,6 +2,7 @@ import type { HttpInit, HttpResponse, On } from 'claude-code'
 import { expect, mock, test, type Engine, type Plugin } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
 import { hiddenTools, install, type FeatureContext, type FeatureModules } from '../hooks/core/install'
+import { KeyVariable } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
 import { Receipts } from '../hooks/core/receipts'
 import { installAskModel } from '../hooks/features/ask-model'
@@ -236,7 +237,7 @@ for (const [what, answer, cause] of [
 test('without provider routes in the install context, Ask model fails at install with a receipt and its tool hides', async ($, on) => {
   const { config } = parse(ON)
   const receipts = new Receipts()
-  const ctx: FeatureContext = { outbound: new Outbound(ON), ownKeys: [] }
+  const ctx: FeatureContext = { outbound: new Outbound(ON), ownKeys: [], keyVariable: new KeyVariable(null) }
   const modules: FeatureModules = { ...modulesOf(), ask_model: { tools: ['ask_model'], install: (settings, fellBack, given) => installAskModel(on, settings, fellBack, given) } }
   install(config, modules, receipts, ctx)
   expect(receipts.standing('ask_model')).toEqual({ kind: 'failed', reason: 'the install context has no provider routes' })

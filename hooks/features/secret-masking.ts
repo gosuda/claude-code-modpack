@@ -1,6 +1,7 @@
 import type { EngineInterface, On, PromptComposeSection, ToolCallResult } from 'claude-code'
 import { PLUGIN } from '../core/features'
-import type { Enabled, FeatureContext } from '../core/install'
+import type { Enabled, FeatureContext, OwnKey } from '../core/install'
+import { readKeyVariable, type KeyVariable } from '../core/key-variable'
 import { oneLine } from '../core/receipts'
 import {
   FILE_TOOLS,
@@ -26,6 +27,7 @@ import {
   restoredFields,
   toolResultIds,
   withExports,
+  withVariableKey,
   withheldBlocks,
   type Binding,
   type Detector,
@@ -61,7 +63,8 @@ const AGENT_NOTE =
  * unless the next masker holds them.
  */
 type Load = {
-  readonly found: readonly Detector[]
+  readonly ownKeys: readonly OwnKey[]
+  readonly keyVariable: KeyVariable
   readonly settings: Enabled<'secret_masking'>
   readonly fellBack: (note: string) => void
   readonly cut: Set<string>
@@ -86,7 +89,8 @@ let current: Load | null = null
  */
 export function installSecretMasking(on: On, settings: Enabled<'secret_masking'>, fellBack: (note: string) => void, ctx: FeatureContext): void {
   const load: Load = {
-    found: detectors(ctx.ownKeys, settings.extraPatterns),
+    ownKeys: ctx.ownKeys,
+    keyVariable: ctx.keyVariable,
     settings,
     fellBack,
     cut: new Set(),
@@ -305,8 +309,13 @@ async function readyMasker($: EngineInterface, load: Load): Promise<Masker> {
 async function openMasker($: EngineInterface, load: Load): Promise<Masker> {
   const leaving = [...load.leaving]
   load.leaving.clear()
-  const [key, shown, bound] = await Promise.all([readKey($, load.fellBack), shownNames($, load.fellBack), boundNames($, load.fellBack)])
-  const masker = new Masker(key, load.found, load.settings, bound, shown)
+  const [key, shown, bound, read] = await Promise.all([
+    readKey($, load.fellBack),
+    shownNames($, load.fellBack),
+    boundNames($, load.fellBack),
+    readKeyVariable($, load.keyVariable),
+  ])
+  const masker = new Masker(key, detectors(withVariableKey(load.ownKeys, read), load.settings.extraPatterns), load.settings, bound, shown)
   const values = await Promise.all(bound.map(({ name }) => getName($, name).catch(() => undefined)))
   bound.forEach(({ name }, index) => {
     const value = values[index]
@@ -407,6 +416,7 @@ async function readKey($: EngineInterface, fellBack: (note: string) => void): Pr
 async function setName($: EngineInterface, name: string, value: string | undefined): Promise<string | undefined> {
   switch (name) {
     case 'CCMP_TYPESAFE_KEY_1': return (await $.env.set('CCMP_TYPESAFE_KEY_1', value)).deny
+    case 'CCMP_JUDGE_KEY_VARIABLE_1': return (await $.env.set('CCMP_JUDGE_KEY_VARIABLE_1', value)).deny
     case 'CCMP_OPENROUTER_KEY_1': return (await $.env.set('CCMP_OPENROUTER_KEY_1', value)).deny
     case 'CCMP_MINIMAX_KEY_1': return (await $.env.set('CCMP_MINIMAX_KEY_1', value)).deny
     case 'CCMP_MOONSHOT_KEY_1': return (await $.env.set('CCMP_MOONSHOT_KEY_1', value)).deny
@@ -480,6 +490,7 @@ async function setName($: EngineInterface, name: string, value: string | undefin
 async function getName($: EngineInterface, name: string): Promise<string | undefined> {
   switch (name) {
     case 'CCMP_TYPESAFE_KEY_1': return $.env.get('CCMP_TYPESAFE_KEY_1')
+    case 'CCMP_JUDGE_KEY_VARIABLE_1': return $.env.get('CCMP_JUDGE_KEY_VARIABLE_1')
     case 'CCMP_OPENROUTER_KEY_1': return $.env.get('CCMP_OPENROUTER_KEY_1')
     case 'CCMP_MINIMAX_KEY_1': return $.env.get('CCMP_MINIMAX_KEY_1')
     case 'CCMP_MOONSHOT_KEY_1': return $.env.get('CCMP_MOONSHOT_KEY_1')
