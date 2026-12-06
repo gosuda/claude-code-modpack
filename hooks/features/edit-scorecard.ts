@@ -3,44 +3,54 @@ import { review, type ReviewResult } from '../core/judge'
 import { notice } from '../core/judge.lib'
 import type { Enabled, FeatureContext } from '../core/install'
 import { oneLine } from '../core/receipts'
-import { card, changeOf, configFolder, EDIT_TOOLS, holdMs, isAdvice, isClaudeFile, skipLine, TurnChanges, type Label } from './edit-scorecard.lib'
+import { card, changeOf, configFolder, EDIT_TOOLS, holdMs, isAdvice, isClaudeFile, Overrides, skipLine, TurnChanges, type Label } from './edit-scorecard.lib'
 
 /**
- * Reviews each change Edit, Write and NotebookEdit make, through the judge's
- * write route, after the call ran. Claude Code's own bookkeeping in its
+ * Reviews each change Edit, Write and NotebookEdit ask for, through the
+ * judge's write route, before the call runs. An ERROR refuses the call, so
+ * the file stays as it was; the same change asked for again goes through
+ * unreviewed, so a judge that is wrong costs one retry, as Stop gate blocks
+ * once. Claude Code's own bookkeeping in its
  * folder (CLAUDE_CONFIG_DIR, else ~/.claude), its projects/ and plans/, is
- * not reviewed (isClaudeFile). A FAIL or WARN card reaches the model
- * as the call's context; every outcome shows the person a notice row.
+ * not reviewed (isClaudeFile). A WARN card reaches the model as the call's
+ * context; every outcome shows the person a notice row.
  *
  * The hook matches the tools by name, so under Code Mode it hears a script's
- * calls too, and its context reaches the model (docs/spikes.md S1). It
- * passes the call on as it came and never reviews a refused or failed one.
- * A review holds the call at most HOLD_MS; a card that comes later goes to
- * the model as a row on the edit's loop (main when that loop has ended).
+ * calls too, and its context reaches the model (docs/spikes.md S1). A
+ * review holds the call at most HOLD_MS; one that comes later lets the call
+ * run, and its card goes to the model as a row on the edit's loop (main when
+ * that loop has ended).
  * With the turn-end cadence, each loop's changes wait for its turn.complete
- * and go as rows, one review per file. The judge's failure never blocks:
- * the call keeps its result, and the notice says why.
+ * and go as rows, one review per file, never refusing. The judge's failure
+ * never blocks: the call runs, and the notice says why.
  */
 export function installEditScorecard(on: On, settings: Enabled<'edit_scorecard'>, fellBack: (note: string) => void, ctx: FeatureContext): void {
   const { judge } = ctx
   if (judge === undefined) throw new Error('no judge was set up for this load')
   const turns = settings.cadence === 'turn-end' ? new TurnChanges() : null
+  const overrides = new Overrides()
 
   on('tool.call', { tool: EDIT_TOOLS }, async ($, e, next) => {
-    const result = await next(e)
-    if (result.deny !== undefined || result.isError === true) return result
-    const change = changeOf(e, result.result)
-    if (change === null || isClaudeFile(change.file, await claudeFolder($, fellBack))) return result
+    const change = changeOf(e)
+    if (change === null || isClaudeFile(change.file, await claudeFolder($, fellBack))) return next(e)
     if (turns !== null) {
-      turns.add(e.agentId, change)
+      const result = await next(e)
+      if (result.deny === undefined && result.isError !== true) turns.add(e.agentId, change)
       return result
     }
+    if (overrides.take(change)) return next(e)
     const pending = review($, judge, { route: 'write', file: change.file, text: change.text })
     const label: Label = { feature: 'Edit scorecard', target: change.file, when: { kind: 'in-time' } }
-    const shown = await scoreOne($, pending, { ms: holdMs(next.budget.remainingMs), signal: next.signal }, label, e.agentId, fellBack)
-    return shown === null ? result : { ...result, context: [...(result.context ?? []), shown] }
+    const scored = await scoreOne($, pending, { ms: holdMs(next.budget.remainingMs), signal: next.signal }, label, e.agentId, fellBack, true)
+    if (scored?.refused === true) {
+      overrides.add(change)
+      return { deny: scored.card }
+    }
+    const result = await next(e)
+    if (scored === null || result.deny !== undefined || result.isError === true) return result
+    return { ...result, context: [...(result.context ?? []), scored.card] }
   }).catch(($, e, next) => {
-    // Advice never blocks: the call keeps its result.
+    // A failed review never blocks: the call runs.
     fellBack('an edit went unreviewed: ' + oneLine(next.error.message ?? next.error.kind))
     return next(e)
   })
@@ -72,12 +82,16 @@ async function claudeFolder($: EngineInterface, fellBack: (note: string) => void
 /** How long a hook holds its call for a review: `ms` at most, and never past the dispatch's end, which `signal` marks. */
 export type Hold = { readonly ms: number; readonly signal: AbortSignal }
 
+/** A card the model reads with its call, and whether it refuses the call. */
+export type Scored = { readonly card: string; readonly refused: boolean }
+
 /**
  * Holds one review for the hold. In time, it shows the person the notice
- * and resolves the card the model reads as the call's context on a FAIL or
- * WARN, else null. Late, or once the dispatch ended, it resolves null
- * and the outcome goes as rows when it comes, on the loop `agentId` names.
- * So each review reaches the model once at most, and shows its notice once.
+ * and resolves the card the model reads on an ERROR or WARN, else null; with
+ * `refuses`, an ERROR's card refuses the call. Late, or once the dispatch
+ * ended, it resolves null and the outcome goes as rows when it comes, on the
+ * loop `agentId` names. So each review reaches the model once at most, and
+ * shows its notice once.
  */
 export async function scoreOne(
   $: EngineInterface,
@@ -86,7 +100,8 @@ export async function scoreOne(
   label: Label,
   agentId: string | undefined,
   fellBack: (note: string) => void,
-): Promise<string | null> {
+  refuses: boolean,
+): Promise<Scored | null> {
   const settled = await waitAtMost($, pending, hold)
   if (settled === null) {
     pending
@@ -97,9 +112,10 @@ export async function scoreOne(
   const outcome = settled.value
   switch (outcome.kind) {
     case 'scorecard': {
-      const shown = card(label, outcome)
+      const refused = refuses && outcome.verdict === 'FAIL'
+      const shown = card(refused ? { ...label, when: { kind: 'refused' } } : label, outcome)
       await noticeRow($, shown, fellBack)
-      return isAdvice(outcome.verdict) ? shown : null
+      return isAdvice(outcome.verdict) ? { card: shown, refused } : null
     }
     case 'skipped':
       await skipped($, outcome.reason, label, fellBack)

@@ -36,8 +36,9 @@ export function installPlanScorecard(on: On, settings: Enabled<'plan_scorecard'>
     }
     const pending = review($, judge, { route: 'plan', text: plan.text })
     const label = { feature: 'Plan scorecard', target: plan.path, when: { kind: 'in-time' } } as const
-    const shown = await scoreOne($, pending, { ms: holdMs(next.budget.remainingMs), signal: next.signal }, label, e.agentId, fellBack)
-    return shown === null ? result : { ...result, context: [...(result.context ?? []), shown] }
+    // The person approved the plan before it could be read, so even an ERROR only advises.
+    const scored = await scoreOne($, pending, { ms: holdMs(next.budget.remainingMs), signal: next.signal }, label, e.agentId, fellBack, false)
+    return scored === null ? result : { ...result, context: [...(result.context ?? []), scored.card] }
   }).catch(($, e, next) => {
     // Advice never blocks: the call keeps its result.
     fellBack('a plan went unreviewed: ' + oneLine(next.error.message ?? next.error.kind))
