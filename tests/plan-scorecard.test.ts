@@ -1,6 +1,6 @@
 import type { HttpResponse, On } from 'claude-code'
 import { expect, mock, test, type Engine, type MockClock } from 'claude-code/testing'
-import { renderScorecard, type Answers } from '../hooks/core/judge.lib'
+import { renderScorecard, riskOf, type Answers } from '../hooks/core/judge.lib'
 import { card, HOLD_MS, MARKS, type Label } from '../hooks/features/edit-scorecard.lib'
 import { isPlanFile, planSource } from '../hooks/features/plan-scorecard.lib'
 import * as v from '../hooks/vendor/valibot/index.mjs'
@@ -93,8 +93,10 @@ test("a FAIL plan's card is advice for the next step, as the call's context; the
   const answered = await exitPlan($)
   // The plan route's state is the subject alone, and the plan text is not read from disk.
   expect(judged.map((sent) => sent.body.state)).toEqual([{ subject: 'DEFECT: rewrite everything' }])
-  const shown = card(label(PLANS + '/p.md'), 'FAIL', renderScorecard('plan', [{ answers: judged[0]?.answers ?? {}, model: MODEL }], true))
-  expect(shown.startsWith('Plan scorecard ' + MARKS.FAIL + ' [' + PLANS + '/p.md]:\n- design: material defect')).toBe(true)
+  const results = [{ answers: judged[0]?.answers ?? {}, model: MODEL }]
+  const shown = card(label(PLANS + '/p.md'), { verdict: 'FAIL', risk: riskOf('plan', results), scorecard: renderScorecard('plan', results, true) })
+  expect(shown.startsWith('Plan scorecard ' + MARKS.FAIL + ' @')).toBe(true)
+  expect(shown).toContain(' [' + PLANS + '/p.md]:\n- design: material defect')
   expect(answered).toEqual({ result: result('DEFECT: rewrite everything', PLANS + '/p.md'), context: [shown] })
   expect(rows()).toEqual([{ type: 'notice', text: shown, agentId: undefined }])
 })
@@ -103,7 +105,7 @@ test('a PASS plan adds no context; a plan with no path names none', { options: O
   const { clock, rows } = floor(on, result(PLAN))
   const judged = judge(on, clock)
   expect(await exitPlan($)).toEqual({ result: result(PLAN) })
-  expect(rows().map((row) => row.text.split('\n')[0])).toEqual(['Plan scorecard ' + MARKS.PASS + ':'])
+  expect(rows().map((row) => row.text.split('\n')[0])).toEqual([expect.stringMatching(/^Plan scorecard ✓ PASS @0\.\d\d:$/)])
   expect(judged.length).toBe(1)
 })
 
@@ -114,7 +116,7 @@ test('with no plan text, the plan is read from its file in ~/.claude/plans', { o
   const answered = await exitPlan($)
   expect(read).toEqual([PLANS + '/p.md'])
   expect(judged.map((sent) => sent.body.state)).toEqual([{ subject: 'DEFECT in the file' }])
-  expect(answered.context?.[0]?.startsWith('Plan scorecard ' + MARKS.FAIL + ' [' + PLANS + '/p.md]:')).toBe(true)
+  expect(answered.context?.[0]).toMatch(new RegExp('^Plan scorecard ' + MARKS.FAIL + ' @\\d\\.\\d\\d \\[' + PLANS + '/p\\.md\\]:'))
 })
 
 test('the plans folder may itself be a link: both sides compare as real paths', { options: ON }, async ($, on) => {
@@ -222,8 +224,8 @@ test('a review slower than the hold lets the plan go on, and its card comes late
   expect(rows()).toEqual([])
   await clock.advance(2_000)
   expect(rows().map((row) => [row.type, row.text.split('\n')[0], row.agentId])).toEqual([
-    ['notice', 'Plan scorecard ' + MARKS.FAIL + ' (arrived late):', undefined],
-    ['user', 'Plan scorecard ' + MARKS.FAIL + ' (arrived late):', 'planner'],
+    ['notice', expect.stringMatching(new RegExp('^Plan scorecard ' + MARKS.FAIL + ' @\\d\\.\\d\\d \\(arrived late\\):$')), undefined],
+    ['user', expect.stringMatching(new RegExp('^Plan scorecard ' + MARKS.FAIL + ' @\\d\\.\\d\\d \\(arrived late\\):$')), 'planner'],
   ])
 })
 

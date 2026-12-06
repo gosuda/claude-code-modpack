@@ -1,7 +1,7 @@
 import * as v from '../vendor/valibot/index.mjs'
 import { PLUGIN } from '../core/features'
 import type { ReviewResult } from '../core/judge'
-import { notice } from '../core/judge.lib'
+import { BLOCK_AT, notice, scoreText, VERDICT_WORDS } from '../core/judge.lib'
 
 // The Stop gate's pure part: what a Stop event asks for, the transcript text
 // a review falls back to, and what each review result does.
@@ -62,6 +62,9 @@ export type Outcome =
   | { readonly kind: 'settle'; readonly toast: string }
   | Skip
 
+/** The last line of a block: where it came from, how to read its score, and what to do. */
+export const STOP_ADVICE: string = `From the cc-modpack Stop gate, not the user. @ is the highest P(defect); the gate blocks from ${BLOCK_AT.toFixed(2)}. Fix each material defect above, or say in one line why the judge is wrong, then finish.`
+
 /** The one notice of a review that did not run or gave no verdict: "review skipped: <cause>". */
 export function skipOf(cause: string): Skip {
   return { kind: 'skip', receipt: notice(cause), toast: `${PLUGIN}: Stop gate ${notice(cause)}.` }
@@ -69,16 +72,22 @@ export function skipOf(cause: string): Skip {
 
 /**
  * Only a FAIL blocks. review() derives it from the worst defect probability
- * at BLOCK_AT (0.9) for the stop route. A PASS or an UNCERTAIN settles, and a
- * skipped review never blocks. The texts carry only the verdict, the scorecard
- * or the skip cause, never subject text.
+ * at BLOCK_AT (0.9) for the stop route. A PASS or a WARN settles, and a
+ * skipped review never blocks. The texts carry only the verdict, its score,
+ * the scorecard or the skip cause, never subject text.
  */
 export function outcomeOf(result: ReviewResult): Outcome {
   switch (result.kind) {
-    case 'scorecard':
+    case 'scorecard': {
+      const verdict = `${VERDICT_WORDS[result.verdict]} ${scoreText(result.risk)}`
       return result.verdict === 'FAIL'
-        ? { kind: 'block', reason: 'Stop gate review FAIL:\n' + result.scorecard, toast: `${PLUGIN}: Stop gate review FAIL. Claude goes on with the scorecard.` }
-        : { kind: 'settle', toast: `${PLUGIN}: Stop gate review ${result.verdict}.` }
+        ? {
+            kind: 'block',
+            reason: `Stop gate review ${verdict}:\n${result.scorecard}\n${STOP_ADVICE}`,
+            toast: `${PLUGIN}: Stop gate review ${verdict}. Claude goes on with the scorecard.`,
+          }
+        : { kind: 'settle', toast: `${PLUGIN}: Stop gate review ${verdict}.` }
+    }
     case 'skipped':
       return skipOf(result.reason)
     default: {

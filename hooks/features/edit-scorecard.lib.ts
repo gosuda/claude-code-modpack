@@ -12,7 +12,8 @@
 // not have.
 
 import * as v from '../vendor/valibot/index.mjs'
-import { notice, type Verdict } from '../core/judge.lib'
+import type { ReviewResult } from '../core/judge'
+import { FAIL_AT, notice, PASS_BELOW, scoreText, VERDICT_WORDS, type Verdict } from '../core/judge.lib'
 import { isInside, lexicalJoin } from './diagrams.lib'
 
 /** The tools whose calls change a file. */
@@ -124,8 +125,24 @@ export class TurnChanges {
   }
 }
 
-/** The reflector's verdict marks. */
-export const MARKS: { readonly [V in Verdict]: string } = { FAIL: '\u{26a0}\u{fe0f} FAIL', UNCERTAIN: '? UNCERTAIN', PASS: '\u{2713} PASS' }
+/** The verdict marks. */
+export const MARKS: { readonly [V in Verdict]: string } = {
+  FAIL: '\u{26a0}\u{fe0f} ' + VERDICT_WORDS.FAIL,
+  UNCERTAIN: '~ ' + VERDICT_WORDS.UNCERTAIN,
+  PASS: '\u{2713} ' + VERDICT_WORDS.PASS,
+}
+
+const SOURCE = 'From the cc-modpack judge, not the user.'
+const SCALE = `@ is the highest P(defect): FAIL from ${FAIL_AT.toFixed(2)}, PASS below ${PASS_BELOW.toFixed(2)}.`
+
+/** The last line of a card the model reads: where it came from, how to read its score, and what to do. */
+export const ADVICE: { readonly [V in Exclude<Verdict, 'PASS'>]: string } = {
+  FAIL: `${SOURCE} ${SCALE} Fix each material defect above before going on, or say in one line why the judge is wrong.`,
+  UNCERTAIN: `${SOURCE} ${SCALE} Advisory: check each concern above, fix the real ones, and go on.`,
+}
+
+/** A judged review, as card reads it. */
+export type Scored = Omit<Extract<ReviewResult, { readonly kind: 'scorecard' }>, 'kind'>
 
 /** How a card came: with its call, after its call returned, or at the end of a turn over its edits. */
 export type When = { readonly kind: 'in-time' } | { readonly kind: 'late' } | { readonly kind: 'turn-end'; readonly edits: number }
@@ -153,9 +170,10 @@ function head(label: Label, mark: string | null): string {
   return parts.filter((part) => part !== null).join(' ')
 }
 
-/** A verdict's card: its head line, then the scorecard. */
-export function card(label: Label, verdict: Verdict, scorecard: string): string {
-  return `${head(label, MARKS[verdict])}:\n${scorecard}`
+/** A verdict's card: its head line with the score, the scorecard, and on a FAIL or a WARN the advice the model reads. */
+export function card(label: Label, { verdict, risk, scorecard }: Scored): string {
+  const shown = `${head(label, MARKS[verdict] + ' ' + scoreText(risk))}:\n${scorecard}`
+  return verdict === 'PASS' ? shown : shown + '\n' + ADVICE[verdict]
 }
 
 /** The line a review the judge did not give shows. */
@@ -163,7 +181,7 @@ export function skipLine(label: Label, reason: string): string {
   return `${head(label, null)}: ${notice(reason)}`
 }
 
-/** Whether the model reads the card: on a FAIL or an UNCERTAIN, as the reflector adds context only then. */
+/** Whether the model reads the card: on a FAIL or a WARN, as the reflector adds context only then. */
 export function isAdvice(verdict: Verdict): boolean {
   return verdict !== 'PASS'
 }

@@ -403,11 +403,18 @@ function alignRow(row: string): string {
   return chars.filter((_, index) => !gone.has(index)).join('')
 }
 
+/** The cells the widest line of a text drawing takes. */
+export function textWidth(text: string): number {
+  return Math.max(0, ...text.split('\n').map(cells))
+}
+
 /** Whether every line of a text drawing fits the viewport, counted in cells, so it can stand for the picture without wrapping. */
 export function fitsWidth(text: string, viewport: Viewport): boolean {
-  const { columns } = room(viewport)
-  return text.split('\n').every((line) => cells(line) <= columns)
+  return textWidth(text) <= room(viewport).columns
 }
+
+/** The columns a text drawing may take where no surface has measured: what room() leaves of DEFAULT_VIEWPORT. */
+export const NARROW_COLUMNS: number = room(DEFAULT_VIEWPORT).columns
 
 /**
  * The box of cells for a picture of `size` drawn `columns` wide: rows to keep its aspect,
@@ -425,8 +432,8 @@ export function pictureBox(size: Size, columns: number, viewport: Viewport): Box
 // The steer
 
 /** The width nudge of the steer, which the tests read: a guide, not a limit, and nothing enforces it. */
-export const NARROW =
-  'Prefer a narrow diagram: it is drawn in a column that can be 80 characters wide, and a terminal that shows no pictures draws D2 as text, or shows the source when that text is wider than the column. As a guide, lay it out top to bottom, with about three shapes side by side and labels of about 20 characters. A diagram that reads better wide may be wide.'
+export const NARROW: string =
+  'Keep each diagram narrow. It is drawn in a column that can be 80 characters wide, and a terminal that shows no pictures draws D2 as text, or shows only the source when that text is wider than the column. Lay it out top to bottom with at most three shapes side by side, keep each label line to about 20 characters, and put details in the prose around the diagram, not in its shapes and edges.'
 
 /**
  * The system prompt section, the same text for every request of a load.
@@ -454,7 +461,9 @@ export function steerText(engine: DrawnEngine, policy: 'block' | 'steer', isChec
     NARROW,
     '- D2: `direction: down`, `a -> b: label`, a container as `name: { ... }`, a sequence diagram as `shape: sequence-diagram`.',
     '- nomnoml: `#direction: down`, `[a] -> [b]`, a class as `[Name|field: Type|method()]`, a nested diagram as `[api|[cache] -> [store]]`.',
-    ...(isCheckOn ? ['', 'Before you write a diagram, run the check_diagram tool on its source and fix every error it reports.'] : []),
+    ...(isCheckOn
+      ? ['', 'Before you write a diagram, run the check_diagram tool on its source and fix every error it reports. For D2 it also gives the width of the text drawing: when it says too wide, narrow the diagram and check again.']
+      : []),
   ].join('\n')
 }
 

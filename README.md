@@ -17,7 +17,7 @@ Claude Code Modpack (`cc-modpack`) adds 17 features to Claude Code: judge review
 - **17 switches, all off.** `plugin.json` declares 17 feature switches, and each is off until you turn it on. Features that send text off your machine or cost money wait for your opt-in.
 - **One menu.** Each switch and its settings are `/config` rows. A value the pack cannot use is refused there, with the reason.
 - **One way out.** Every text a feature sends passes one outbound gate, which replaces the pack's keys and known key formats with a `REDACTED` marker.
-- **No borrowed identity.** A request to the judge or a provider carries the key you set, never Claude Code's credentials, and the user-agent `cc-modpack/0.1.0`.
+- **No borrowed identity.** A request to the judge or a provider carries the key you set, never Claude Code's credentials, and the user-agent `cc-modpack/0.2.0`.
 - **Checked.** `scripts/verify.sh` passes 600 tests in 26 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
 
 ```text
@@ -214,7 +214,7 @@ To check that the keys work, run [`/modpack probe`](#check-your-keys-with-modpac
 
 ## The pack's own rule
 
-The pack never polls any vendor's usage or quota endpoint, never reuses another tool's OAuth token, and never spoofs a client identity. A request to a provider or to the judge carries its key, set by you, and the user-agent `cc-modpack/0.1.0`. Claude Code's own credentials never leave with it.
+The pack never polls any vendor's usage or quota endpoint, never reuses another tool's OAuth token, and never spoofs a client identity. A request to a provider or to the judge carries its key, set by you, and the user-agent `cc-modpack/0.2.0`. Claude Code's own credentials never leave with it.
 
 ## Feature details and limits
 
@@ -222,7 +222,7 @@ How each switch works, and where it stops.
 
 ### Stop gate
 
-Stop gate has the judge review Claude's last reply each time Claude stops. When the review finds a clear defect (a FAIL, with a defect probability of 0.9 or more), the gate blocks that stop once, and Claude goes on with the scorecard. The next stop in that chain is not reviewed. A PASS or an UNCERTAIN lets the stop through, and a toast shows the verdict.
+Stop gate has the judge review Claude's last reply each time Claude stops. When the review finds a clear defect (a FAIL, with a defect probability of 0.9 or more), the gate blocks that stop once, and Claude goes on with the scorecard. The next stop in that chain is not reviewed. A PASS or a WARN lets the stop through, and a toast shows the verdict with its score, such as `WARN @0.42`.
 
 The judge is TypeSafe, or TypeSafe's model through OpenRouter (`Judge · backend`). The reply leaves your machine for that service through the pack's outbound gate (see [Privacy](#privacy)).
 
@@ -230,7 +230,8 @@ A judge failure never blocks. With no key, an HTTP error, a malformed answer or 
 
 ### Edit scorecard and Plan scorecard
 
-- Each reviews a call after it ran and never blocks it. A FAIL or UNCERTAIN scorecard reaches Claude as the call's context. Every outcome shows you a notice row.
+- Each reviews a call after it ran and never blocks it. Every outcome shows you a notice row whose head names the verdict and its score: `✓ PASS @0.04`, `~ WARN @0.42` or `⚠️ FAIL @0.83`. The score is the highest defect probability the judge gave any dimension. FAIL starts at 0.70. PASS needs a score below 0.30 and "no concern" as the judge's likeliest answer on every dimension, so a WARN can carry a low score when the judge's likeliest answer is a concern.
+- A FAIL or WARN scorecard reaches Claude as the call's context. It ends with a line that says the card comes from the pack's judge, not from you, explains the score, and says what to do: fix each material defect or say why the judge is wrong (FAIL), or check each concern and go on (WARN).
 - Edit scorecard holds an edit's result at most 8 seconds for its scorecard. A later one reaches Claude with its next request. With the `turn-end` cadence, each file gets one review when the turn ends.
 - Plan scorecard reads the plan from ExitPlanMode's result, or from the `.md` file the result names in the `plans` folder of Claude Code's folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`).
 - Edit scorecard skips Claude Code's own bookkeeping in its folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`): transcripts and memory under `projects/`, and plans under `plans/`. A plan goes to Plan scorecard instead, so it is judged once. Every other file in that folder, such as your settings, agents and skills, can be your work, so Edit scorecard reviews it. If the pack cannot place that folder, it reviews the bookkeeping too, and `/modpack` says so.
@@ -367,7 +368,7 @@ Results are masked as each tool returns them, so a Code Mode script gets the nam
 
 ### Diagrams
 
-Diagrams asks Claude to draw each new diagram with D2 or nomnoml, never Mermaid, and draws each closed `d2` or `nomnoml` fence in place. The terminal shows a picture where it can show pictures (kitty, Ghostty, or iTerm2 3.5 and later under fullscreen rendering), else D2's text drawing, else the source. A diagram whose text drawing is wider than the pane shows its source under one dim line: "Too wide to draw here." So the system prompt section nudges Claude toward a narrow diagram: top to bottom, about three shapes side by side, and labels of about 20 characters. It is a guide, not a limit: Claude may still draw a wide diagram. The section is the same text for the whole session, whatever the size of the pane. The desktop app, VS Code and the mobile apps draw an SVG. D2 needs the `d2` command on your PATH; nomnoml needs nothing.
+Diagrams asks Claude to draw each new diagram with D2 or nomnoml, never Mermaid, and draws each closed `d2` or `nomnoml` fence in place. The terminal shows a picture where it can show pictures (kitty, Ghostty, or iTerm2 3.5 and later under fullscreen rendering), else D2's text drawing, else the source. A diagram whose text drawing is wider than the pane shows its source under one dim line: "Too wide to draw here." So the system prompt section asks Claude for a narrow diagram: top to bottom, at most three shapes side by side, label lines of about 20 characters, and details in the prose around the diagram rather than in its shapes. Nothing enforces it; with Diagram check on, `check_diagram` measures the width, so Claude can see a diagram is too wide before you do. The section is the same text for the whole session, whatever the size of the pane. The desktop app, VS Code and the mobile apps draw an SVG. D2 needs the `d2` command on your PATH; nomnoml needs nothing.
 
 D2's text drawing gives every character one cell, but a terminal gives a Korean, Japanese or Chinese character, or an emoji, two. The pack takes that many cells of padding out of each label's row, so the boxes stay in line. A label with too little padding around it leaves its row a little off.
 
@@ -381,7 +382,7 @@ Diagrams hooks Read while it is on, to see each Mermaid source Claude reads. Wit
 
 ### Diagram check
 
-Diagram check needs Diagrams on. It adds the `check_diagram` tool, which checks D2 or nomnoml source and returns each error at its line and column.
+Diagram check needs Diagrams on. It adds the `check_diagram` tool, which checks D2 or nomnoml source and returns each error at its line and column. For a clean D2 diagram it also gives the width of its text drawing, laid out with `Diagrams · D2 layout`, and says when that is over the 76 columns an 80-column reply leaves, with how to narrow it.
 
 Outside auto mode, Claude Code asks before each `check_diagram` call: a plugin tool that only reads still goes through the permission check. To let it run without asking, add `mcp__cc-modpack__check_diagram` to `permissions.allow` in your own settings. The pack writes no allow rules.
 

@@ -11,7 +11,7 @@
 export const PLUGIN = 'cc-modpack'
 
 /** plugin.json's version, sent in the user-agent of every request to a provider and to the judge; scripts/drift.ts checks it. */
-export const VERSION = '0.1.0'
+export const VERSION = '0.2.0'
 
 export const GROUPS = {
   judge: {

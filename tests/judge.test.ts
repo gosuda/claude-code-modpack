@@ -17,6 +17,8 @@ import {
   PASS_BELOW,
   renderScorecard,
   reviewParts,
+  riskOf,
+  scoreText,
   SCREENS,
   UI_DIMENSIONS,
   utf8Length,
@@ -108,6 +110,24 @@ test('golden: verdicts and scorecards, probability ties included', () => {
   for (const [route, results, completenessJudged, scorecard] of golden.scorecards) {
     expect(renderScorecard(route, results, completenessJudged)).toBe(scorecard)
   }
+})
+
+test('golden: the risk is the number the verdict reads, so a FAIL is at least its threshold and a PASS below PASS_BELOW', () => {
+  for (const [route, answers, verdict] of golden.judged) {
+    const risk = riskOf(route, [{ answers, model: 'jev-1.14.0' }])
+    const failAt = route === 'stop' ? BLOCK_AT : FAIL_AT
+    expect(risk >= failAt, route + ' ' + verdict + ' at ' + risk).toBe(verdict === 'FAIL')
+    if (verdict === 'PASS') expect(risk).toBeLessThan(PASS_BELOW)
+  }
+})
+
+test('riskOf skips unjudged parts and screened-out dimensions; scoreText prints two decimals as the scorecard does', () => {
+  const score = (defect: number): Answer => ({ type: 'score', probabilities: { '0': defect, '1': 0, '2': 1 - defect } })
+  const prose: Answers = { is_executable_code: { type: 'noul', noul: 0.1 }, correctness: score(0.95), slop: score(0.2) }
+  expect(riskOf('write', [{ answers: prose, model: 'm' }, { cause: 'judge request timed out' }])).toBe(0.2)
+  expect(riskOf('plan', [{ answers: { correctness: score(0.95) }, model: 'm' }])).toBe(0.95)
+  expect(riskOf('stop', [{ cause: 'x' }])).toBe(0)
+  expect([scoreText(0), scoreText(0.125), scoreText(0.375), scoreText(1)]).toEqual(['@0.00', '@0.12', '@0.38', '@1.00'])
 })
 
 // --- Properties on a seeded generator.
@@ -333,7 +353,7 @@ test('judgeFor makes a judge only while a feature that uses one is on', () => {
 test('a review sends one System One request with the pack key alone, the pack user-agent, no redirect, and the time left', async () => {
   const { host, sent } = fake()
   const result = await review(host, client(BASE), { route: 'stop', text: 'Done: the parser handles empty input.' })
-  expect(result).toEqual({ kind: 'scorecard', verdict: 'PASS', scorecard: 'No dimension shows a material defect (highest P(defect)=0.05).\nJudged by jev-1.14.0.' })
+  expect(result).toEqual({ kind: 'scorecard', verdict: 'PASS', risk: 0.05, scorecard: 'No dimension shows a material defect (highest P(defect)=0.05).\nJudged by jev-1.14.0.' })
   expect(sent.length).toBe(1)
   const [request] = sent
   expect(request?.url).toBe('https://api.typesafe.ai/v1/systemone')
@@ -536,6 +556,7 @@ test('a FAIL in one part stands when another part has no answer; without one the
   expect(await review(failFirst.host, judge, { route: 'stop', text })).toEqual({
     kind: 'scorecard',
     verdict: 'FAIL',
+    risk: 0.95,
     scorecard: [
       '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input. (part 1 of 2)',
       'Completeness was not judged: the subject was split into 2 parts.',

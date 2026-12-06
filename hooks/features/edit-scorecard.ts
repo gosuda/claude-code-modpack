@@ -9,7 +9,7 @@ import { card, changeOf, configFolder, EDIT_TOOLS, holdMs, isAdvice, isClaudeFil
  * Reviews each change Edit, Write and NotebookEdit make, through the judge's
  * write route, after the call ran. Claude Code's own bookkeeping in its
  * folder (CLAUDE_CONFIG_DIR, else ~/.claude), its projects/ and plans/, is
- * not reviewed (isClaudeFile). A FAIL or UNCERTAIN card reaches the model
+ * not reviewed (isClaudeFile). A FAIL or WARN card reaches the model
  * as the call's context; every outcome shows the person a notice row.
  *
  * The hook matches the tools by name, so under Code Mode it hears a script's
@@ -75,7 +75,7 @@ export type Hold = { readonly ms: number; readonly signal: AbortSignal }
 /**
  * Holds one review for the hold. In time, it shows the person the notice
  * and resolves the card the model reads as the call's context on a FAIL or
- * UNCERTAIN, else null. Late, or once the dispatch ended, it resolves null
+ * WARN, else null. Late, or once the dispatch ended, it resolves null
  * and the outcome goes as rows when it comes, on the loop `agentId` names.
  * So each review reaches the model once at most, and shows its notice once.
  */
@@ -97,7 +97,7 @@ export async function scoreOne(
   const outcome = settled.value
   switch (outcome.kind) {
     case 'scorecard': {
-      const shown = card(label, outcome.verdict, outcome.scorecard)
+      const shown = card(label, outcome)
       await noticeRow($, shown, fellBack)
       return isAdvice(outcome.verdict) ? shown : null
     }
@@ -134,11 +134,11 @@ async function waitAtMost<T>($: EngineInterface, work: Promise<T>, hold: Hold): 
   }
 }
 
-/** An outcome that comes as rows: the notice, and on a FAIL or UNCERTAIN the card as a row the model reads. */
+/** An outcome that comes as rows: the notice, and on a FAIL or WARN the card as a row the model reads. */
 async function showRows($: EngineInterface, outcome: ReviewResult, label: Label, agentId: string | undefined, fellBack: (note: string) => void): Promise<void> {
   switch (outcome.kind) {
     case 'scorecard': {
-      const shown = card(label, outcome.verdict, outcome.scorecard)
+      const shown = card(label, outcome)
       await noticeRow($, shown, fellBack)
       if (isAdvice(outcome.verdict)) await modelRow($, shown, agentId, fellBack)
       return

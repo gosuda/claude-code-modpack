@@ -113,7 +113,7 @@ export type Settings = {
     readonly mermaidPolicy: (typeof MERMAID_POLICIES)[number]
     readonly mermaidExemptPaths: readonly ConfigPath[]
   }
-  readonly diagram_check: { readonly checkWrittenFiles: boolean }
+  readonly diagram_check: { readonly checkWrittenFiles: boolean; readonly d2Layout: (typeof D2_LAYOUTS)[number] }
   readonly privacy: { readonly analyticsOff: boolean; readonly errorReportingOff: boolean }
   readonly secret_masking: {
     readonly extraPatterns: readonly RE2JS[]
@@ -522,7 +522,8 @@ export function parse(options: Readonly<Record<string, unknown>>): ParseResult {
       mermaidPolicy: read('diagrams_mermaid_policy'),
       mermaidExemptPaths: read('diagrams_mermaid_exempt_paths'),
     },
-    diagram_check: { checkWrittenFiles: read('diagram_check_written_files') },
+    // The width check lays D2 out as Diagrams draws it.
+    diagram_check: { checkWrittenFiles: read('diagram_check_written_files'), d2Layout: read('diagrams_d2_layout') },
     privacy: { analyticsOff: read('privacy_analytics_off'), errorReportingOff: read('privacy_error_reporting_off') },
     secret_masking: {
       extraPatterns: read('secret_masking_extra_patterns'),
