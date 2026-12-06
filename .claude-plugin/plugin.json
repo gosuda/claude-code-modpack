@@ -1,6 +1,6 @@
 {
   "name": "cc-modpack",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One mod whose every feature is an on/off row in /config: judge reviews, rules, external models, diagrams, guards and privacy.",
   "author": {
     "name": "gosuda"

@@ -148,7 +148,7 @@ test('a call with no route asks the default route once, and the answer names the
     'content-type': 'application/json',
     'anthropic-version': '2023-06-01',
     authorization: 'Bearer ' + OPENROUTER_KEY,
-    'user-agent': 'cc-modpack/0.1.0',
+    'user-agent': 'cc-modpack/0.2.0',
   })
   expect(bodyOf(request)).toEqual({ model: 'openai/gpt-5.6-terra', max_tokens: 32_000, messages: [{ role: 'user', content: 'Is 91 prime?' }] })
 })
