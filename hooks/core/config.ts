@@ -1,6 +1,6 @@
 import * as v from '../vendor/valibot/index.mjs'
 import { RE2JS } from '../vendor/re2js/index.js'
-import { FEATURES, type FeatureId, type OptionKey } from './features'
+import { FEATURES, SECRET_KEYS, type FeatureId, type OptionKey, type SecretKey } from './features'
 
 /** An API key. It prints as "[secret]", so a config written into a receipt or a log never carries one. */
 export class Secret {
@@ -52,7 +52,10 @@ export type Judge = {
   readonly model: string
   /** judge_base_url when set, else the backend's own origin. */
   readonly origin: string
+  /** The backend's key field. A key from keyVariable, once read, takes its place (core/key-variable.ts). */
   readonly key: Secret | null
+  /** judge_key_variable: the environment variable to read the key from, or null. */
+  readonly keyVariable: string | null
 }
 
 /** `model: null` means the provider catalog's default model. */
@@ -110,7 +113,7 @@ export type Settings = {
     readonly mermaidPolicy: (typeof MERMAID_POLICIES)[number]
     readonly mermaidExemptPaths: readonly ConfigPath[]
   }
-  readonly diagram_check: { readonly checkWrittenFiles: boolean }
+  readonly diagram_check: { readonly checkWrittenFiles: boolean; readonly d2Layout: (typeof D2_LAYOUTS)[number] }
   readonly privacy: { readonly analyticsOff: boolean; readonly errorReportingOff: boolean }
   readonly secret_masking: {
     readonly extraPatterns: readonly RE2JS[]
@@ -128,7 +131,8 @@ export type ModpackConfig = { readonly [K in FeatureId]: FeatureConfig<K> }
  * API key or a base URL. `fallback` is the default as plugin.json declares it.
  */
 export type Issue = { readonly key: OptionKey; readonly message: string; readonly fallback: boolean | number | string }
-export type ParseResult = { readonly config: ModpackConfig; readonly issues: readonly Issue[] }
+/** approvedKeyVariables: the key fields whose own variable key_variables approves. */
+export type ParseResult = { readonly config: ModpackConfig; readonly approvedKeyVariables: readonly SecretKey[]; readonly issues: readonly Issue[] }
 
 type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string }
 type Field<T> = { readonly declared: boolean | number | string; readonly fallback: T; readonly parse: (raw: unknown) => Parsed<T> }
@@ -190,10 +194,43 @@ function catalogModel(raw: string): Parsed<string | null> {
   return raw.trim() === '' ? ok(null) : modelId(raw)
 }
 
-function secret(raw: string): Parsed<Secret | null> {
+export function secret(raw: string): Parsed<Secret | null> {
   const key = raw.trim()
   if (key === '') return ok(null)
   return /^[\x21-\x7e]{1,1024}$/.test(key) ? ok(new Secret(key)) : no('is not a usable key: use printable ASCII with no spaces')
+}
+
+function variableName(raw: string): Parsed<string | null> {
+  const name = raw.trim()
+  if (name === '') return ok(null)
+  return /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name) ? ok(name) : no('must be a variable name: a letter or _, then letters, digits and _')
+}
+
+/**
+ * Each key field's own environment variable. While the variable is approved
+ * (key_variables) and holds a usable key, it is used in place of the field.
+ * Each name is also the label of its key in the outbound gate's placeholder
+ * and Secret masking's name.
+ */
+export const KEY_VARIABLES: { readonly [K in SecretKey]: string } = {
+  typesafe_key: 'TYPESAFE_API_KEY',
+  openrouter_key: 'OPENROUTER_API_KEY',
+  minimax_key: 'MINIMAX_API_KEY',
+  moonshot_key: 'MOONSHOT_API_KEY',
+  zai_key: 'ZAI_API_KEY',
+  deepseek_key: 'DEEPSEEK_API_KEY',
+}
+
+/** key_variables: the key fields whose own variable the person approved, by the variable's name. */
+function approvedVariables(raw: string): Parsed<readonly SecretKey[]> {
+  const names = raw.split(/[\s,]+/).filter((name) => name !== '')
+  const fields: SecretKey[] = []
+  for (const name of names) {
+    const field = SECRET_KEYS.find((key) => KEY_VARIABLES[key] === name)
+    if (field === undefined) return no('must list only these variables, separated by commas: ' + Object.values(KEY_VARIABLES).join(', '))
+    if (!fields.includes(field)) fields.push(field)
+  }
+  return ok(fields)
 }
 
 function judgeOrigin(raw: string): Parsed<string | null> {
@@ -324,6 +361,8 @@ const DECLARED = {
   judge_backend: field('typesafe', choice(BACKENDS)),
   judge_model: field('jev-1.14.0', text(modelId)),
   judge_base_url: field('', text(judgeOrigin)),
+  judge_key_variable: field('', text(variableName)),
+  key_variables: field('', text(approvedVariables)),
   edit_scorecard: field(false, toggle),
   edit_scorecard_cadence: field('each-edit', choice(CADENCES)),
   plan_scorecard: field(false, toggle),
@@ -426,7 +465,7 @@ export function parse(options: Readonly<Record<string, unknown>>): ParseResult {
   const origin = read('judge_base_url') ?? JUDGE_ORIGINS[backend]
   const openrouterKey = read('openrouter_key')
   const judgeKeys: { readonly [B in JudgeBackend]: Secret | null } = { typesafe: read('typesafe_key'), openrouter: openrouterKey }
-  const judge: Judge = { backend, model: read('judge_model'), origin, key: judgeKeys[backend] }
+  const judge: Judge = { backend, model: read('judge_model'), origin, key: judgeKeys[backend], keyVariable: read('judge_key_variable') }
   const routes: Routes = {
     minimax: { model: read('routes_minimax_model'), key: read('minimax_key') },
     moonshot: { model: read('routes_moonshot_model'), key: read('moonshot_key') },
@@ -483,7 +522,8 @@ export function parse(options: Readonly<Record<string, unknown>>): ParseResult {
       mermaidPolicy: read('diagrams_mermaid_policy'),
       mermaidExemptPaths: read('diagrams_mermaid_exempt_paths'),
     },
-    diagram_check: { checkWrittenFiles: read('diagram_check_written_files') },
+    // The width check lays D2 out as Diagrams draws it.
+    diagram_check: { checkWrittenFiles: read('diagram_check_written_files'), d2Layout: read('diagrams_d2_layout') },
     privacy: { analyticsOff: read('privacy_analytics_off'), errorReportingOff: read('privacy_error_reporting_off') },
     secret_masking: {
       extraPatterns: read('secret_masking_extra_patterns'),
@@ -514,7 +554,7 @@ export function parse(options: Readonly<Record<string, unknown>>): ParseResult {
     privacy: pick('privacy'),
     secret_masking: pick('secret_masking'),
   }
-  return { config, issues }
+  return { config, approvedKeyVariables: read('key_variables'), issues }
 }
 
 /**

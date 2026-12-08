@@ -1,6 +1,7 @@
 import type { AgentSpawnInput, HttpInit, HttpResponse, On } from 'claude-code'
 import { expect, mock, test, type Engine } from 'claude-code/testing'
 import { parse, type Provider } from '../hooks/core/config'
+import { EnvKeys } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
 import { CATALOG, routerFor } from '../hooks/core/routes'
 import { routeCaught, routeRequest, type Routing } from '../hooks/features/subagent-routing'
@@ -64,7 +65,7 @@ const spawner = (on: On): void => {
 function routingOf(options: Readonly<Record<string, unknown>>, notes: string[]): Routing {
   const { config } = parse(options)
   const outbound = new Outbound(options)
-  const router = routerFor(config, outbound)
+  const router = routerFor(config, outbound, new EnvKeys([], null))
   const settings = config.subagent_routing
   if (router === null || !settings.enabled) throw new Error('routing is off')
   return { table: routingTable(settings, (provider) => router.model(provider)), router, fellBack: (note) => notes.push(note), outbound }
@@ -236,7 +237,7 @@ test('a request that names a mark goes to its provider with its key and model, w
   expect(await request(routingOf(ON, notes), net, ANTHROPIC, body(MARK))).toEqual({ value: STREAM })
   expect(net.sent.map(({ url }) => url)).toEqual([MINIMAX])
   const [sent] = net.sent
-  expect(sent?.init.headers).toEqual({ 'content-type': 'application/json', 'anthropic-version': '2023-06-01', authorization: 'Bearer ' + MINIMAX_KEY, 'user-agent': 'cc-modpack/0.1.0' })
+  expect(sent?.init.headers).toEqual({ 'content-type': 'application/json', 'anthropic-version': '2023-06-01', authorization: 'Bearer ' + MINIMAX_KEY, 'user-agent': 'cc-modpack/0.4.0' })
   expect(sent?.init.compress).toBe(undefined)
   const sentBody = parsed(sent)
   expect(Object.keys(sentBody).sort()).toEqual(['max_tokens', 'messages', 'model', 'stream', 'system', 'tools'])
@@ -307,7 +308,7 @@ type Failure = {
 
 const continued = body(MARK, { thread: { type: 'continue', previous_message_id: 'msg_1' }, messages: [{ role: 'user', content: 'and then?' }] })
 const FAILURES: readonly Failure[] = [
-  { name: 'no key', options: { subagent_routing: true, subagent_routing_explore_route: 'minimax' }, text: body(MARK), answer: () => STREAM, reason: 'no MiniMax key is set; enter it in /plugin configure', sentTo: [] },
+  { name: 'no key', options: { subagent_routing: true, subagent_routing_explore_route: 'minimax' }, text: body(MARK), answer: () => STREAM, reason: 'no MiniMax key is set; run /modpack keys, or set MINIMAX_API_KEY and approve it in /config (Keys · approved variables)', sentTo: [] },
   {
     name: 'a continued conversation, with its fix',
     options: ON,

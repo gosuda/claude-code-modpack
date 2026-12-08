@@ -2,7 +2,8 @@ import type { HttpInit, HttpResponse } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
 import { VERSION } from '../hooks/core/features'
-import { ask, DEADLINE_MS, judgeFor, MAX_IN_FLIGHT, OPENROUTER_UNCHECKED, review, type Host, type JudgeClient } from '../hooks/core/judge'
+import { ask, ATTEMPTS, DEADLINE_MS, judgeFor, judgeSettings, MAX_IN_FLIGHT, OPENROUTER_UNCHECKED, RETRIED, review, type Host, type JudgeClient } from '../hooks/core/judge'
+import { EnvKeys } from '../hooks/core/key-variable'
 import {
   BLOCK_AT,
   buildQuestions,
@@ -16,6 +17,8 @@ import {
   PASS_BELOW,
   renderScorecard,
   reviewParts,
+  riskOf,
+  scoreText,
   SCREENS,
   UI_DIMENSIONS,
   utf8Length,
@@ -107,6 +110,24 @@ test('golden: verdicts and scorecards, probability ties included', () => {
   for (const [route, results, completenessJudged, scorecard] of golden.scorecards) {
     expect(renderScorecard(route, results, completenessJudged)).toBe(scorecard)
   }
+})
+
+test('golden: the risk is the number the verdict reads, so a FAIL is at least its threshold and a PASS below PASS_BELOW', () => {
+  for (const [route, answers, verdict] of golden.judged) {
+    const risk = riskOf(route, [{ answers, model: 'jev-1.14.0' }])
+    const failAt = route === 'stop' ? BLOCK_AT : FAIL_AT
+    expect(risk >= failAt, route + ' ' + verdict + ' at ' + risk).toBe(verdict === 'FAIL')
+    if (verdict === 'PASS') expect(risk).toBeLessThan(PASS_BELOW)
+  }
+})
+
+test('riskOf skips unjudged parts and screened-out dimensions; scoreText prints two decimals as the scorecard does', () => {
+  const score = (defect: number): Answer => ({ type: 'score', probabilities: { '0': defect, '1': 0, '2': 1 - defect } })
+  const prose: Answers = { is_executable_code: { type: 'noul', noul: 0.1 }, correctness: score(0.95), slop: score(0.2) }
+  expect(riskOf('write', [{ answers: prose, model: 'm' }, { cause: 'judge request timed out' }])).toBe(0.2)
+  expect(riskOf('plan', [{ answers: { correctness: score(0.95) }, model: 'm' }])).toBe(0.95)
+  expect(riskOf('stop', [{ cause: 'x' }])).toBe(0)
+  expect([scoreText(0), scoreText(0.125), scoreText(0.375), scoreText(1)]).toEqual(['@0.00', '@0.12', '@0.38', '@1.00'])
 })
 
 // --- Properties on a seeded generator.
@@ -308,28 +329,31 @@ function fake(answer: (sent: Sent, clock: { now: number }) => HttpResponse | Pro
       },
     },
     clock: { now: async () => clock.now },
+    process: { run: async () => Promise.reject(new Error('this test runs no command')) },
   }
   return { host, sent, clock }
 }
 
-function client(options: Record<string, unknown>, receipts: Receipts = new Receipts(), outbound: Outbound = new Outbound(options)): JudgeClient {
-  const judge = judgeFor(parse(options).config, outbound, receipts)
+function client(options: Record<string, unknown>, receipts: Receipts = new Receipts(), outbound?: Outbound): JudgeClient {
+  const { config } = parse(options)
+  const variable = new EnvKeys([], judgeSettings(config)?.keyVariable ?? null)
+  const judge = judgeFor(config, variable, outbound ?? new Outbound(options, variable), receipts)
   if (judge === null) throw new Error('no judge feature is on')
   return judge
 }
 
 test('judgeFor makes a judge only while a feature that uses one is on', () => {
   const receipts = new Receipts()
-  expect(judgeFor(parse({ loop_guard: true, typesafe_key: KEY }).config, new Outbound({}), receipts)).toBeNull()
+  expect(judgeFor(parse({ loop_guard: true, typesafe_key: KEY }).config, new EnvKeys([], null), new Outbound({}), receipts)).toBeNull()
   for (const id of ['stop_gate', 'edit_scorecard', 'plan_scorecard', 'judged_rules']) {
-    expect(judgeFor(parse({ [id]: true }).config, new Outbound({}), receipts)?.settings.backend, id).toBe('typesafe')
+    expect(judgeFor(parse({ [id]: true }).config, new EnvKeys([], null), new Outbound({}), receipts)?.settings.backend, id).toBe('typesafe')
   }
 })
 
 test('a review sends one System One request with the pack key alone, the pack user-agent, no redirect, and the time left', async () => {
   const { host, sent } = fake()
   const result = await review(host, client(BASE), { route: 'stop', text: 'Done: the parser handles empty input.' })
-  expect(result).toEqual({ kind: 'scorecard', verdict: 'PASS', scorecard: 'No dimension shows a material defect (highest P(defect)=0.05).\nJudged by jev-1.14.0.' })
+  expect(result).toEqual({ kind: 'scorecard', verdict: 'PASS', risk: 0.05, scorecard: 'No dimension shows a material defect (highest P(defect)=0.05).\nJudged by jev-1.14.0.' })
   expect(sent.length).toBe(1)
   const [request] = sent
   expect(request?.url).toBe('https://api.typesafe.ai/v1/systemone')
@@ -345,7 +369,7 @@ test('a review sends one System One request with the pack key alone, the pack us
 test('timeoutMs is the time left to the review deadline', async () => {
   const times = [1_000, 31_000]
   const { host, sent } = fake()
-  const timed: Host = { http: host.http, clock: { now: async () => times.shift() ?? 31_000 } }
+  const timed: Host = { ...host, clock: { now: async () => times.shift() ?? 31_000 } }
   await ask(timed, client(BASE), { subject: 'x' }, { q: { type: 'noul', instructions: 'Is it x?' } })
   expect(sent[0]?.init.timeoutMs).toBe(DEADLINE_MS - 30_000)
 })
@@ -395,13 +419,26 @@ test('a timeout skips the review, and other statuses skip it without a stop', as
     throw new Error('connect ECONNREFUSED')
   })
   expect(await review(offline.host, judge, { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'judge request failed: connect ECONNREFUSED' })
-  for (const status of [400, 408, 429, 500, 503]) {
+  expect(offline.sent.length).toBe(ATTEMPTS)
+  for (const status of [400, 408, 429, 500, 502, 503, 504]) {
     const { host, sent } = fake(() => respond(status, 'busy'))
     expect(await review(host, judge, { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: `judge request failed: HTTP ${status}` })
-    expect(sent.length).toBe(1)
+    expect(sent.length).toBe(RETRIED.has(status) ? ATTEMPTS : 1)
   }
   // None of those stopped the judge.
   expect((await review(fake().host, judge, { route: 'stop', text: 'done' })).kind).toBe('scorecard')
+})
+
+test('a thrown fetch or a server error is sent once more at once, and the second answer stands', async () => {
+  const judge = client(BASE)
+  for (const first of [() => respond(503, 'busy'), () => {
+    throw new Error('socket hang up')
+  }]) {
+    let sends = 0
+    const { host, sent } = fake((request) => (++sends === 1 ? first() : answerAll(bodyOf(request))))
+    expect((await review(host, judge, { route: 'stop', text: 'done' })).kind).toBe('scorecard')
+    expect(sent.length).toBe(2)
+  }
 })
 
 test('a redirect is not followed', async () => {
@@ -516,9 +553,9 @@ test('a gate that throws sends nothing; neither does a judge with no key', async
   const reason = 'the text could not be masked: secret masking has not read its key yet'
   expect(await review(host, client(BASE, new Receipts(), outbound), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason })
   expect(await ask(host, client(BASE, new Receipts(), outbound), { subject: 'x' }, ASKED)).toEqual({ kind: 'unavailable', reason })
-  expect(await review(host, client({ stop_gate: true }), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable TypeSafe key is set' })
+  expect(await review(host, client({ stop_gate: true }), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY and approve it in /config (Keys · approved variables)' })
   const openrouter = { stop_gate: true, judge_backend: 'openrouter', typesafe_key: KEY }
-  expect(await review(host, client(openrouter), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable OpenRouter key is set' })
+  expect(await review(host, client(openrouter), { route: 'stop', text: 'done' })).toEqual({ kind: 'skipped', reason: 'no usable OpenRouter key is set; run /modpack keys, or set OPENROUTER_API_KEY and approve it in /config (Keys · approved variables)' })
   expect(sent.length).toBe(0)
 })
 
@@ -532,14 +569,15 @@ test('a FAIL in one part stands when another part has no answer; without one the
   expect(await review(failFirst.host, judge, { route: 'stop', text })).toEqual({
     kind: 'scorecard',
     verdict: 'FAIL',
+    risk: 0.95,
     scorecard: [
-      '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input. (part 1 of 2)',
+      '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback. (part 1 of 2)',
       'Completeness was not judged: the subject was split into 2 parts.',
       'Parts not judged: 1 of 2 (judge request failed: HTTP 500).',
       'Judged by jev-1.14.0.',
     ].join('\n'),
   })
-  expect(failFirst.sent.map((request) => bodyOf(request).state['part']).sort()).toEqual(['1 of 2', '2 of 2'])
+  expect(failFirst.sent.map((request) => bodyOf(request).state['part']).sort()).toEqual(['1 of 2', '2 of 2', '2 of 2'])
   const cleanFirst = fake((sent) => (bodyOf(sent).state['part'] === '1 of 2' ? answerAll(bodyOf(sent)) : respond(500, '')))
   expect(await review(cleanFirst.host, judge, { route: 'stop', text })).toEqual({ kind: 'skipped', reason: 'judge request failed: HTTP 500' })
 })
@@ -603,6 +641,7 @@ test('a call that waited past the deadline for a slot sends nothing', async () =
 
 test('neither ask nor review throws when the host fails', async () => {
   const broken: Host = {
+    process: { run: async () => Promise.reject(new Error('this test runs no command')) },
     http: { fetch: async () => respond(200, '') },
     clock: {
       now: async () => {

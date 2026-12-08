@@ -17,6 +17,39 @@ surface = importlib.util.module_from_spec(spec)
 assert spec.loader is not None
 spec.loader.exec_module(surface)
 
+# The pack words these dimensions' criteria its own way (hooks/core/judge.lib.ts
+# DIMENSIONS); the surface's verdicts, parts and scorecards are checked with them.
+PACK_CRITERIA = {
+    "correctness": [
+        "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
+        "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
+        "No incorrect behavior is visible in it.",
+    ],
+    "spec_completion": [
+        "A required part is missing, stubbed, left as a placeholder, or claimed done without being done, so it does not do its stated job.",
+        "The main job is done but a named sub-part, caller, test, or document is left unfinished.",
+        "Nothing it starts is left unfinished.",
+    ],
+    "complexity": [
+        "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
+        "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
+        "It is as simple as the task allows.",
+    ],
+    "slop": [
+        "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+        "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+        "It contains no filler, leftovers, hedging, or vague names.",
+    ],
+    "design": [
+        "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
+        "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
+        "It fits the surrounding structure and its interfaces are clear.",
+    ],
+}
+for dimension in surface._DIMENSIONS:
+    if dimension["id"] in PACK_CRITERIA:
+        dimension["criteria"] = PACK_CRITERIA[dimension["id"]]
+
 EMOJI = chr(0x1F600)
 HIGH = chr(0xD800)
 LOW = chr(0xDC00)
@@ -188,7 +221,7 @@ golden = {
 }
 
 sys.stdout.write(
-    "// Written by dump.py from dstack-reflector's Python surface; README.md names the command.\n"
+    "// Written by dump.py from dstack-reflector's Python surface, with the pack's criteria; README.md names the command.\n"
     "// dstack-reflector is Copyright 2025 cognitive-glitch, under the Apache License 2.0 (Apache-2.0);\n"
     "// this repository's NOTICE file credits it.\n"
     "// The test kit loads only code files, so the JSON it printed sits in this module.\n"

@@ -1,10 +1,11 @@
 import type { HttpResponse, On, ToolCallResult } from 'claude-code'
 import { expect, mock, test, type Engine, type MockClock } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
+import { EnvKeys } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
-import { renderScorecard, type Answers, type Verdict } from '../hooks/core/judge.lib'
+import { renderScorecard, riskOf, type Answers, type Verdict } from '../hooks/core/judge.lib'
 import { installEditScorecard } from '../hooks/features/edit-scorecard'
-import { card, changeOf, configFolder, holdMs, HOLD_MS, isClaudeFile, MARKS, skipLine, TurnChanges, type Label } from '../hooks/features/edit-scorecard.lib'
+import { ADVICE, card, changeOf, configFolder, holdMs, HOLD_MS, isClaudeFile, MARKS, MAX_OVERRIDES, callKey, Overrides, skipLine, TurnChanges, type Label } from '../hooks/features/edit-scorecard.lib'
 import * as v from '../hooks/vendor/valibot/index.mjs'
 
 const KEY = 'ts-test-key-0123456789abcdef'
@@ -92,8 +93,10 @@ const edit = ($: Engine, file_path: string, old_string: string, new_string: stri
 const modpack = async ($: Engine): Promise<string> =>
   (await $.command.run({ command: 'modpack', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 200 } })).text ?? ''
 const now = (target: string): Label => ({ feature: 'Edit scorecard', target, when: { kind: 'in-time' } })
-const expected = (label: Label, verdict: Verdict, judged: Judged | undefined): string =>
-  card(label, verdict, renderScorecard('write', [{ answers: judged?.answers ?? {}, model: MODEL }], true))
+const expected = (label: Label, verdict: Verdict, judged: Judged | undefined): string => {
+  const results = [{ answers: judged?.answers ?? {}, model: MODEL }]
+  return card(label, { verdict, risk: riskOf('write', results), scorecard: renderScorecard('write', results, true) })
+}
 const notices = (rows: readonly { readonly type: string; readonly text: string }[]): string[] => rows.filter((row) => row.type === 'notice').map((row) => row.text)
 const modelRows = (rows: readonly { readonly type: string; readonly text: string; readonly agentId: string | undefined }[]) =>
   rows.filter((row) => row.type === 'user').map((row) => ({ text: row.text, agentId: row.agentId }))
@@ -121,23 +124,28 @@ for (const [why, options] of [
 
 // Each edit.
 
-test('a FAIL reaches the model as the call\'s context, and the person as a notice', { options: ON }, async ($, on) => {
+test('an ERROR refuses the edit before it runs, with the card; the same edit again runs unreviewed', { options: ON }, async ($, on) => {
   const { rows } = floor(on)
   const fake = judge(on)
-  tools(on)
+  const ran = tools(on)
   const result = await edit($, '/w/a.ts', 'return a', 'return DEFECT')
   expect(fake.judged.length).toBe(1)
   const [judged] = fake.judged
   expect(judged?.url).toBe(JUDGE_URL)
   expect(judged?.body.state).toEqual({ file: '/w/a.ts', subject: '--- old ---\nreturn a\n--- new ---\nreturn DEFECT' })
-  const shown = expected(now('/w/a.ts'), 'FAIL', judged)
-  expect(shown.startsWith('Edit scorecard ' + MARKS.FAIL + ' [/w/a.ts]:\n- correctness: material defect (P(defect)=0.95)')).toBe(true)
-  expect(result).toEqual({ ...OK, context: [shown] })
+  const shown = expected({ ...now('/w/a.ts'), when: { kind: 'refused' } }, 'FAIL', judged)
+  expect(shown.startsWith('Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/a.ts] (edit refused):\n- correctness: material defect (P(defect)=0.95)')).toBe(true)
+  expect(shown.endsWith('\n' + ADVICE.REFUSED)).toBe(true)
+  expect(result).toEqual({ deny: shown })
+  expect(ran).toEqual([])
   expect(notices(rows())).toEqual([shown])
   expect(modelRows(rows())).toEqual([])
+  expect(await edit($, '/w/a.ts', 'return a', 'return DEFECT')).toEqual(OK)
+  expect([ran, fake.judged.length]).toEqual([['Edit'], 1])
+  expect((await edit($, '/w/a.ts', 'return a', 'return DEFECT')).deny).toBe(shown)
 })
 
-test('an UNCERTAIN reaches the model too; a PASS only the person', { options: ON }, async ($, on) => {
+test('a WARN reaches the model too, with its score and advice; a PASS only the person', { options: ON }, async ($, on) => {
   const { rows } = floor(on)
   const fake = judge(on)
   tools(on)
@@ -147,31 +155,33 @@ test('an UNCERTAIN reaches the model too; a PASS only the person', { options: ON
   expect(doubt).toEqual({ ...OK, context: [expected(now('/w/b.ts'), 'UNCERTAIN', doubtJudged)] })
   expect(clean).toEqual(OK)
   expect(notices(rows())).toEqual([expected(now('/w/b.ts'), 'UNCERTAIN', doubtJudged), expected(now('/w/c.ts'), 'PASS', cleanJudged)])
-  expect(notices(rows())[1]?.startsWith('Edit scorecard ' + MARKS.PASS + ' [/w/c.ts]:\nNo dimension shows a material defect')).toBe(true)
+  expect(notices(rows())[0]?.split('\n')[0]).toBe('Edit scorecard ' + MARKS.UNCERTAIN + ' @0.40 [/w/b.ts]:')
+  expect(notices(rows())[0]?.endsWith('\n' + ADVICE.UNCERTAIN)).toBe(true)
+  expect(notices(rows())[1]).toBe('Edit scorecard ' + MARKS.PASS + ' @0.05 [/w/c.ts]:\nNo dimension shows a material defect (highest P(defect)=0.05).\nJudged by ' + MODEL + '.')
 })
 
 test('a Write is judged by its content, a NotebookEdit by its cell, and an empty Write not at all', { options: ON }, async ($, on) => {
   floor(on)
   const fake = judge(on)
-  tools(on, (tool) => (tool === 'NotebookEdit' ? { result: { new_source: 'n = 2', old_source: 'n = 1', cell_type: 'code', language: 'python', edit_mode: 'replace', notebook_path: '/w/n.ipynb', original_file: '', updated_file: '' } } : OK))
+  tools(on)
   await $.tool.call({ tool: 'Write', file_path: '/w/new.ts', content: 'export const x = 1\n' })
   await $.tool.call({ tool: 'Write', file_path: '/w/empty.ts', content: '' })
   await $.tool.call({ tool: 'NotebookEdit', notebook_path: '/w/n.ipynb', new_source: 'n = 2' })
   expect(fake.judged.map((judged) => judged.body.state)).toEqual([
     { file: '/w/new.ts', subject: 'export const x = 1\n' },
-    { file: '/w/n.ipynb', subject: '--- old ---\nn = 1\n--- new ---\nn = 2' },
+    { file: '/w/n.ipynb', subject: 'n = 2' },
   ])
 })
 
-test('a refused or failed edit is never judged and keeps its result', { options: ON }, async ($, on) => {
+test('an edit refused or failed beneath keeps its result: its WARN is shown, never added to it', { options: ON }, async ($, on) => {
   const { rows } = floor(on)
-  const fake = judge(on)
+  judge(on)
   const failed = { isError: true, result: 'boom', text: 'boom' } as const
   tools(on, (tool) => (tool === 'Write' ? { deny: 'no writes here' } : failed))
-  expect(await edit($, '/w/a.ts', 'a', 'DEFECT')).toEqual(failed)
-  expect((await $.tool.call({ tool: 'Write', file_path: '/w/a.ts', content: 'DEFECT' })).deny).toBe('no writes here')
-  expect(fake.judged).toEqual([])
-  expect(rows()).toEqual([])
+  expect(await edit($, '/w/a.ts', 'a', 'DOUBT')).toEqual(failed)
+  expect(await $.tool.call({ tool: 'Write', file_path: '/w/a.ts', content: 'DOUBT' })).toEqual({ deny: 'no writes here' })
+  expect(notices(rows()).length).toBe(2)
+  expect(modelRows(rows())).toEqual([])
 })
 
 test('a judge that fails never blocks: the edit keeps its result, a notice says why, and /modpack keeps the cause', { options: ON }, async ($, on) => {
@@ -191,7 +201,7 @@ test('with no key nothing is sent, and each edit says the review was skipped', {
   tools(on)
   expect(await edit($, '/w/a.ts', 'a', 'b')).toEqual(OK)
   expect(fake.judged).toEqual([])
-  expect(notices(rows())).toEqual(['Edit scorecard [/w/a.ts]: review skipped: no usable TypeSafe key is set'])
+  expect(notices(rows())).toEqual(['Edit scorecard [/w/a.ts]: review skipped: no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY and approve it in /config (Keys · approved variables)'])
 })
 
 test('a secret in an edit is masked before it leaves the machine', { options: ON }, async ($, on) => {
@@ -215,7 +225,7 @@ test('a review that takes longer than the hold lets the edit go, and its card co
   await clock.advance(4_000)
   const late: Label = { feature: 'Edit scorecard', target: '/w/slow.ts', when: { kind: 'late' } }
   const shown = expected(late, 'FAIL', fake.judged[0])
-  expect(shown.startsWith('Edit scorecard ' + MARKS.FAIL + ' [/w/slow.ts] (arrived late):\n')).toBe(true)
+  expect(shown.startsWith('Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/slow.ts] (arrived late):\n')).toBe(true)
   expect(notices(rows())).toEqual([shown])
   expect(modelRows(rows())).toEqual([{ text: shown, agentId: undefined }])
 })
@@ -231,8 +241,8 @@ test('a late card for a subagent goes to that agent while it runs, else to main'
   await clock.advance(HOLD_MS + 1)
   expect(await Promise.all(calls)).toEqual([OK, OK])
   expect(modelRows(rows()).map((row) => [row.text.split('\n')[0], row.agentId])).toEqual([
-    ['Edit scorecard ' + MARKS.FAIL + ' [/w/sub.ts] (arrived late):', 'running'],
-    ['Edit scorecard ' + MARKS.FAIL + ' [/w/gone.ts] (arrived late):', undefined],
+    ['Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/sub.ts] (arrived late):', 'running'],
+    ['Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/gone.ts] (arrived late):', undefined],
   ])
 })
 
@@ -351,12 +361,12 @@ test('turn end: a review slower than the hold lets the turn end, and its rows co
   await clock.settle()
   await clock.advance(HOLD_MS)
   expect(await ended).toEqual({ text: 'done' })
-  expect(notices(rows()).map((text) => text.split('\n')[0])).toEqual(['Edit scorecard ' + MARKS.FAIL + ' [/w/fast.ts] (turn end, 1 edit):'])
+  expect(notices(rows()).map((text) => text.split('\n')[0])).toEqual(['Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/fast.ts] (turn end, 1 edit):'])
   await clock.advance(5_000)
   const slow: Label = { feature: 'Edit scorecard', target: '/w/slow.ts', when: { kind: 'turn-end', edits: 1 } }
   expect(modelRows(rows()).map((row) => row.text.split('\n')[0])).toEqual([
-    'Edit scorecard ' + MARKS.FAIL + ' [/w/fast.ts] (turn end, 1 edit):',
-    'Edit scorecard ' + MARKS.FAIL + ' [/w/slow.ts] (turn end, 1 edit):',
+    'Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/fast.ts] (turn end, 1 edit):',
+    'Edit scorecard ' + MARKS.FAIL + ' @0.95 [/w/slow.ts] (turn end, 1 edit):',
   ])
   expect(notices(rows())[1]).toBe(expected(slow, 'FAIL', fake.judged[1]))
 })
@@ -368,22 +378,48 @@ test('the install refuses to run without a judge, before it registers any hook',
   const settings = config.edit_scorecard
   if (!settings.enabled) throw new Error('Edit scorecard should be on')
   const notes: string[] = []
-  expect(() => installEditScorecard(on, settings, (note) => notes.push(note), { outbound: new Outbound({}), ownKeys: [] })).toThrow('no judge was set up for this load')
+  expect(() => installEditScorecard(on, settings, (note) => notes.push(note), { outbound: new Outbound({}), ownKeys: [], env: new EnvKeys([], null) })).toThrow('no judge was set up for this load')
   expect(notes).toEqual([])
 })
 
 // Pure logic.
 
-test('changeOf reads each tool as the write route does', () => {
-  expect(changeOf({ tool: 'Edit', file_path: 'a', old_string: 'o', new_string: 'n' }, {})).toEqual({ file: 'a', text: '--- old ---\no\n--- new ---\nn', isWhole: false })
-  expect(changeOf({ tool: 'Write', file_path: 'a', content: 'c' }, {})).toEqual({ file: 'a', text: 'c', isWhole: true })
-  expect(changeOf({ tool: 'Write', file_path: 'a', content: '' }, {})).toBe(null)
+test('changeOf reads each call as the write route does, before it runs', () => {
+  expect(changeOf({ tool: 'Edit', file_path: 'a', old_string: 'o', new_string: 'n' })).toEqual({ file: 'a', text: '--- old ---\no\n--- new ---\nn', isWhole: false })
+  expect(changeOf({ tool: 'Write', file_path: 'a', content: 'c' })).toEqual({ file: 'a', text: 'c', isWhole: true })
+  expect(changeOf({ tool: 'Write', file_path: 'a', content: '' })).toBe(null)
   const cell = { tool: 'NotebookEdit', notebook_path: 'n.ipynb', new_source: 'new' } as const
-  expect(changeOf(cell, { old_source: 'old' })).toEqual({ file: 'n.ipynb', text: '--- old ---\nold\n--- new ---\nnew', isWhole: false })
-  expect(changeOf(cell, {})).toEqual({ file: 'n.ipynb', text: 'new', isWhole: false })
-  expect(changeOf(cell, 'not an object')).toEqual({ file: 'n.ipynb', text: 'new', isWhole: false })
-  expect(changeOf({ ...cell, edit_mode: 'delete' }, { old_source: 'old' })).toEqual({ file: 'n.ipynb', text: '--- old ---\nold\n--- new ---\n', isWhole: false })
-  expect(changeOf(cell, { old_source: 'old', error: 'no such cell' })).toBe(null)
+  expect(changeOf(cell)).toEqual({ file: 'n.ipynb', text: 'new', isWhole: false })
+  expect(changeOf({ ...cell, edit_mode: 'delete' })).toBe(null)
+})
+
+test('Overrides lets a refused call through once, and keeps at most MAX_OVERRIDES', () => {
+  const overrides = new Overrides()
+  const key = (n: number) => callKey({ tool: 'Write', file_path: 'f', content: String(n) })
+  expect(overrides.take(key(0))).toBe(false)
+  for (let n = 0; n <= MAX_OVERRIDES; n += 1) overrides.add(key(n))
+  expect([overrides.take(key(0)), overrides.take(key(1)), overrides.take(key(1))]).toEqual([false, true, false])
+})
+
+test('callKey holds every argument and the agent, in any order, and never the call id', () => {
+  const cell = { tool: 'NotebookEdit', notebook_path: 'n.ipynb', new_source: 'x', cell_id: 'a', edit_mode: 'replace' }
+  expect(callKey({ ...cell, tool_use_id: 't1', requestMeta: { n: 1 } })).toBe(callKey({ edit_mode: 'replace', cell_id: 'a', new_source: 'x', notebook_path: 'n.ipynb', tool: 'NotebookEdit', tool_use_id: 't2' }))
+  expect(callKey({ ...cell, cell_id: 'b' })).not.toBe(callKey(cell))
+  expect(callKey({ ...cell, edit_mode: 'insert' })).not.toBe(callKey(cell))
+  expect(callKey({ ...cell, agentId: 'sub' })).not.toBe(callKey(cell))
+  const edit = { tool: 'Edit', file_path: 'a', old_string: 'o', new_string: 'n' }
+  expect(callKey({ ...edit, replace_all: true })).not.toBe(callKey(edit))
+})
+
+test('a refused NotebookEdit lets only itself through: the same text in another cell is reviewed and refused', { options: ON }, async ($, on) => {
+  floor(on)
+  const fake = judge(on)
+  const ran = tools(on)
+  const cell = (cell_id: string) => $.tool.call({ tool: 'NotebookEdit', notebook_path: '/w/n.ipynb', cell_id, new_source: 'DEFECT' })
+  expect((await cell('a')).deny).toBeDefined()
+  expect((await cell('b')).deny).toBeDefined()
+  expect(await cell('a')).toEqual(OK)
+  expect([ran, fake.judged.length]).toEqual([['NotebookEdit'], 2])
 })
 
 test('TurnChanges keeps each loop apart, a Write stands in for the changes before it, and take forgets', () => {
@@ -401,11 +437,21 @@ test('TurnChanges keeps each loop apart, a Write stands in for the changes befor
   expect(turns.take('sub')).toEqual([{ file: 'a', text: 's1', edits: 1 }])
 })
 
-test('cards name the feature, the verdict, the target and how they came', () => {
-  expect(card({ feature: 'Plan scorecard', target: '', when: { kind: 'in-time' } }, 'PASS', 'body')).toBe('Plan scorecard ' + MARKS.PASS + ':\nbody')
-  expect(card({ feature: 'Edit scorecard', target: 'a', when: { kind: 'turn-end', edits: 1 } }, 'UNCERTAIN', 'b')).toBe('Edit scorecard ? UNCERTAIN [a] (turn end, 1 edit):\nb')
+test('cards name the feature, the verdict with its score, the target and how they came; only a card the model reads ends in advice', () => {
+  expect(card({ feature: 'Plan scorecard', target: '', when: { kind: 'in-time' } }, { verdict: 'PASS', risk: 0.04, scorecard: 'body' })).toBe('Plan scorecard ' + MARKS.PASS + ' @0.04:\nbody')
+  expect(card({ feature: 'Edit scorecard', target: 'a', when: { kind: 'turn-end', edits: 1 } }, { verdict: 'UNCERTAIN', risk: 0.12, scorecard: 'b' })).toBe(
+    'Edit scorecard ! WARN @0.12 [a] (turn end, 1 edit):\nb\nFrom the cc-modpack judge, not the user. @ is the highest P(defect): ERROR from 0.70, PASS below 0.30. Advisory: check each concern above, fix the real ones, and go on.',
+  )
+  expect(card({ feature: 'Edit scorecard', target: 'a', when: { kind: 'late' } }, { verdict: 'FAIL', risk: 0.825, scorecard: 'b' })).toBe(
+    'Edit scorecard ' + MARKS.FAIL + ' @0.82 [a] (arrived late):\nb\n' + ADVICE.FAIL,
+  )
+  expect(card({ feature: 'Edit scorecard', target: 'a', when: { kind: 'refused' } }, { verdict: 'FAIL', risk: 0.9, scorecard: 'b' })).toBe(
+    'Edit scorecard ' + MARKS.FAIL + ' @0.90 [a] (edit refused):\nb\n' + ADVICE.REFUSED,
+  )
   expect(skipLine({ feature: 'Plan scorecard', target: 'p.md', when: { kind: 'late' } }, 'why')).toBe('Plan scorecard [p.md] (arrived late): review skipped: why')
-  expect(MARKS).toEqual({ FAIL: String.fromCodePoint(0x26a0, 0xfe0f) + ' FAIL', UNCERTAIN: '? UNCERTAIN', PASS: String.fromCodePoint(0x2713) + ' PASS' })
+  expect(MARKS).toEqual({ FAIL: String.fromCodePoint(0x2717) + ' ERROR', UNCERTAIN: '! WARN', PASS: String.fromCodePoint(0x2713) + ' PASS' })
+  // Text symbols, never emoji: no presentation selector and no pictographic character.
+  for (const mark of Object.values(MARKS)) expect(mark).not.toMatch(/[\u{fe0f}\p{Extended_Pictographic}]/u)
 })
 
 test('holdMs keeps a second of the budget and never passes HOLD_MS', () => {
@@ -429,7 +475,7 @@ function generator(seed: number): () => number {
 const DELAYS: readonly number[] = [0, 1_000, HOLD_MS - 1, HOLD_MS, HOLD_MS + 1, 20_000, 60_000]
 const WORDS: readonly ['DEFECT', 'DOUBT', 'clean', 'DOWN'] = ['DEFECT', 'DOUBT', 'clean', 'DOWN']
 
-test('property: every review is shown once, and a FAIL or UNCERTAIN reaches the model exactly once, in context or as a row', { options: ON }, async ($, on) => {
+test('property: every review is shown once, and an ERROR or WARN reaches the model exactly once, in context, as a refusal or as a row', { options: ON }, async ($, on) => {
   const { clock, rows } = floor(on)
   const random = generator(0x5c0e)
   const plan = Array.from({ length: 40 }, (_, n) => ({
@@ -452,10 +498,11 @@ test('property: every review is shown once, and a FAIL or UNCERTAIN reaches the 
     const before = rows().length
     const call = edit($, step.file, 'a', step.word)
     await clock.settle()
-    await clock.advance(90_000)
+    // Past the deadline even for a judge that is down: each of its two sends waits its delay.
+    await clock.advance(150_000)
     const result = await call
     const added = rows().slice(before)
-    const inContext = result.context?.length ?? 0
+    const inContext = (result.context?.length ?? 0) + (result.deny === undefined ? 0 : 1)
     const asRows = added.filter((row) => row.type === 'user').length
     const shown = added.filter((row) => row.type === 'notice').length
     const isAdvice = step.word === 'DEFECT' || step.word === 'DOUBT'

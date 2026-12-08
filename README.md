@@ -17,8 +17,8 @@ Claude Code Modpack (`cc-modpack`) adds 17 features to Claude Code: judge review
 - **17 switches, all off.** `plugin.json` declares 17 feature switches, and each is off until you turn it on. Features that send text off your machine or cost money wait for your opt-in.
 - **One menu.** Each switch and its settings are `/config` rows. A value the pack cannot use is refused there, with the reason.
 - **One way out.** Every text a feature sends passes one outbound gate, which replaces the pack's keys and known key formats with a `REDACTED` marker.
-- **No borrowed identity.** A request to the judge or a provider carries the key you set, never Claude Code's credentials, and the user-agent `cc-modpack/0.1.0`.
-- **Checked.** `scripts/verify.sh` passes 574 tests in 25 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
+- **No borrowed identity.** A request to the judge or a provider carries the key you set, never Claude Code's credentials, and the user-agent `cc-modpack/0.4.0`.
+- **Checked.** `scripts/verify.sh` passes 617 tests in 27 files on Claude Code 2.1.337. [docs/spikes.md](docs/spikes.md) records each Claude Code behaviour the pack relies on, and each check still owed.
 
 ```text
 /config      # type cc-modpack, select "Diagrams · cc-modpack", press Space, then Esc
@@ -39,6 +39,7 @@ You need:
 
 - Claude Code with plugin mods: plugins that run TypeScript hooks inside Claude Code. This build was checked on Claude Code 2.1.337 ([docs/spikes.md](docs/spikes.md)).
 - Optional: `d2` on your PATH, for Diagrams to draw D2. It was checked with d2 0.10.1. nomnoml needs nothing.
+- Optional: fontconfig (`fc-list` on your PATH), for a picture to find your system's font for a label in another script than Latin, Greek, Cyrillic or Korean, or with a symbol or an emoji. Without it, the pack looks where macOS, Windows and Noto keep their fonts.
 - Optional: `git`, for `/prio-review`.
 - Optional: API keys, for the judge and for external models only (see [Keys](#keys)). Every other feature runs without a key.
 
@@ -106,7 +107,7 @@ Seventeen switches. Each name links to how the feature works and where it stops.
 | Switch | What it does | Sends | Costs | Needs |
 |---|---|---|---|---|
 | [Stop gate](#stop-gate) | The judge reviews Claude's last reply when Claude stops, and a clear defect blocks that stop once | The reply, to the judge | Judge calls | A judge key |
-| [Edit scorecard](#edit-scorecard-and-plan-scorecard) | The judge scores each edit, and the scorecard reaches Claude as advice | Each change, to the judge | Judge calls | A judge key |
+| [Edit scorecard](#edit-scorecard-and-plan-scorecard) | The judge scores each edit before it is written; an ERROR refuses it, a WARN reaches Claude as advice | Each change, to the judge | Judge calls | A judge key |
 | [Plan scorecard](#edit-scorecard-and-plan-scorecard) | The judge scores an approved plan, as advice for the next step | The plan, to the judge | Judge calls | A judge key |
 | [Priority review](#priority-review) | `/prio-review [base]` runs 1 to 16 read-only reviewers that rank findings P0 to P3 and give a verdict | The change, to Claude reviewer agents | Claude usage | git |
 | [Stream rules](#stream-rules-and-judged-rules) | Checks tool calls against your rule files, and reminds Claude of a rule its reply broke | Nothing | None | Rule files |
@@ -163,17 +164,45 @@ Each exists only while its switch is on.
 
 ## Keys
 
-Judge reviews and external models need API keys. Enter them on the pack's options screen, which lists the keys first. Claude Code shows that screen when you install the pack at the `/plugin` prompt, and this line opens it again:
+Judge reviews and external models need API keys. Each key can come from a field on the pack's options screen or from an environment variable. Claude Code gives a plugin no other way to take a key: a plugin cannot write a key field itself, and the options screen is Claude Code's own.
 
-```text
-/plugin configure cc-modpack@cc-modpack
-```
+### Enter keys on the options screen
 
-![The top of the /plugin configure dialog for cc-modpack: the six key fields come first, and the first one's title reads "TypeSafe key · enter keys here, change the rest in /config"](docs/images/configure.png)
+1. Run `/modpack keys`. It opens the options screen for you, as this line does:
 
-Change every other setting in `/config`, not on that screen. The screen skips the pack's checks, and it saves every value it shows into your user settings, defaults included. Then run `/modpack`. It shows which keys are set, never their values, and lists each option the pack refused. A refused option uses its default, and its `/config` row is marked as refused.
+   ```text
+   /plugin configure cc-modpack@cc-modpack
+   ```
+
+   Claude Code also shows the screen when you install the pack at the `/plugin` prompt.
+2. The six key fields come first. The first is titled "TypeSafe key · enter keys here, change the rest in /config".
+
+   ![The top of the /plugin configure dialog for cc-modpack: the six key fields come first, and the first one's title reads "TypeSafe key · enter keys here, change the rest in /config". Judge · key variable and Keys · approved variables follow the judge's settings.](docs/images/configure.png)
+
+3. Select a key field with the arrow keys, and type or paste the key. The screen masks what you type. Leave a key you do not use empty.
+4. Leave every other field as it is, and save the screen. It saves every value it shows into your user settings, defaults included, and it skips the pack's checks, so change the other settings in `/config` instead.
+5. Run `/modpack`. Its Keys table says which keys are set, never their values, and lists each option the pack refused. A refused option uses its default, and its `/config` row is marked as refused.
 
 Keys go to Claude Code's secure storage, never to `settings.json`.
+
+### Or set environment variables
+
+Each key field has its own variable. The pack reads a variable only after you approve it: list its name in `/config` under `Keys · approved variables`, such as `TYPESAFE_API_KEY, OPENROUTER_API_KEY`. The list is empty by default, so a key you set for another tool or account is never used by surprise. While an approved variable holds a value, the pack uses it in place of the field; while it is unset or empty, the pack uses the field. A variable not on the list is never read.
+
+| Key field | Variable |
+|---|---|
+| TypeSafe | `TYPESAFE_API_KEY` |
+| OpenRouter | `OPENROUTER_API_KEY` |
+| MiniMax | `MINIMAX_API_KEY` |
+| Moonshot | `MOONSHOT_API_KEY` |
+| Z.ai | `ZAI_API_KEY` |
+| DeepSeek | `DEEPSEEK_API_KEY` |
+
+Set the variable where you start Claude Code, such as `export TYPESAFE_API_KEY=…` in your shell profile. The pack reads an approved variable only while a switched-on feature uses its key, once per session, with `printenv` (PowerShell where `printenv` cannot start, as on Windows). After you change a variable, run `/reload-plugins` or start a new session. `/modpack` says when a variable's key is in use, never its value. Secret masking and the outbound gate hide these keys as they hide the key fields.
+
+To read the judge's key from a variable with another name, set `Judge · key variable` in `/config` to its name. While that variable holds a value, the judge uses it before the backend's own variable and the key field. Naming it there is its approval. Only your user settings can set these options, so a project cannot approve a variable or point the judge at another one.
+
+When a switched-on feature needs a key that neither its field nor an approved variable holds, a toast at session start names it: the judge, each provider a Subagent routing route names, and Ask model's default route.
 
 | Key | Used by |
 |---|---|
@@ -185,7 +214,7 @@ To check that the keys work, run [`/modpack probe`](#check-your-keys-with-modpac
 
 ## The pack's own rule
 
-The pack never polls any vendor's usage or quota endpoint, never reuses another tool's OAuth token, and never spoofs a client identity. A request to a provider or to the judge carries its key, set by you, and the user-agent `cc-modpack/0.1.0`. Claude Code's own credentials never leave with it.
+The pack never polls any vendor's usage or quota endpoint, never reuses another tool's OAuth token, and never spoofs a client identity. A request to a provider or to the judge carries its key, set by you, and the user-agent `cc-modpack/0.4.0`. Claude Code's own credentials never leave with it.
 
 ## Feature details and limits
 
@@ -193,19 +222,23 @@ How each switch works, and where it stops.
 
 ### Stop gate
 
-Stop gate has the judge review Claude's last reply each time Claude stops. When the review finds a clear defect (a FAIL, with a defect probability of 0.9 or more), the gate blocks that stop once, and Claude goes on with the scorecard. The next stop in that chain is not reviewed. A PASS or an UNCERTAIN lets the stop through, and a toast shows the verdict.
+Stop gate has the judge review Claude's last reply each time Claude stops. When the review finds a clear defect (an ERROR, with a defect probability of 0.9 or more), the gate blocks that stop once, and Claude goes on with the scorecard. The next stop in that chain is not reviewed. A PASS or a WARN lets the stop through, and a toast shows the verdict with its score, such as `WARN @0.42`.
 
 The judge is TypeSafe, or TypeSafe's model through OpenRouter (`Judge · backend`). The reply leaves your machine for that service through the pack's outbound gate (see [Privacy](#privacy)).
 
-A judge failure never blocks. With no key, an HTTP error, a malformed answer or a timeout, the stop goes through, a toast says "review skipped" and why, and `/modpack` keeps the cause. A review waits at most 90 seconds. If you interrupt Claude while a review runs, the wait ends at once and the stop goes through unreviewed. After an HTTP 401 or 403 the judge sends nothing more until the pack reloads.
+A judge failure never blocks. With no key, an HTTP error, a malformed answer or a timeout, the stop goes through, a toast says "review skipped" and why, and `/modpack` keeps the cause. A network error or an HTTP 500, 502, 503 or 504 is sent once more at once. A review waits at most 90 seconds. If you interrupt Claude while a review runs, the wait ends at once and the stop goes through unreviewed. After an HTTP 401 or 403 the judge sends nothing more until the pack reloads.
 
 ### Edit scorecard and Plan scorecard
 
-- Each reviews a call after it ran and never blocks it. A FAIL or UNCERTAIN scorecard reaches Claude as the call's context. Every outcome shows you a notice row.
-- Edit scorecard holds an edit's result at most 8 seconds for its scorecard. A later one reaches Claude with its next request. With the `turn-end` cadence, each file gets one review when the turn ends.
+- Every outcome shows you a notice row whose head names the verdict and its score: `✓ PASS @0.04`, `! WARN @0.42` or `✗ ERROR @0.83`. The score is the highest defect probability the judge gave any dimension. ERROR starts at 0.70. PASS needs a score below 0.30 and "no concern" as the judge's likeliest answer on every dimension, so a WARN can carry a low score when the judge's likeliest answer is a concern.
+- Edit scorecard reviews an edit before it is written. An ERROR refuses it, so the file stays as it was, and Claude reads the card as the refusal. The same edit made again goes through unreviewed, so a wrong verdict costs one retry. A WARN lets the edit run and reaches Claude as the call's context.
+- Plan scorecard reviews a plan after you approve it, so its ERROR advises and never refuses.
+- Each card Claude reads ends with a line that says it comes from the pack's judge, not from you, explains the score, and says what to do.
+- The judge rates each change on correctness, completeness, complexity, filler, concurrency, performance and design. Its criteria count a swallowed error or silent fallback, work claimed done but not done, an option or compatibility layer nothing needs, a comment that narrates the change, padded or hedged prose, and a patch around a broken structure.
+- Edit scorecard holds an edit at most 8 seconds for its scorecard. A later one lets the edit run and reaches Claude with its next request. With the `turn-end` cadence, each file gets one review when the turn ends, which never refuses.
 - Plan scorecard reads the plan from ExitPlanMode's result, or from the `.md` file the result names in the `plans` folder of Claude Code's folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`).
 - Edit scorecard skips Claude Code's own bookkeeping in its folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`): transcripts and memory under `projects/`, and plans under `plans/`. A plan goes to Plan scorecard instead, so it is judged once. Every other file in that folder, such as your settings, agents and skills, can be your work, so Edit scorecard reviews it. If the pack cannot place that folder, it reviews the bookkeeping too, and `/modpack` says so.
-- A judge failure never blocks: the call keeps its result, and the notice says why.
+- A judge failure never blocks: the call runs, and the notice says why.
 
 ### Priority review
 
@@ -305,7 +338,7 @@ Secret masking hides keys and tokens from Claude. Each one becomes the name of a
 #### Where the real value can still show
 
 - On screen, for a file write outside the project folder. Edit, Write and NotebookEdit get the real value written into the file's content, never into its path. In auto mode, such a write inside the project folder runs without asking, whether Claude calls the tool or a script does. One outside the project folder asks, and the diff in its prompt shows the value.
-- On screen, for a name past the pool. The pack can set four names per kind of secret, one per pack key, and 32 without a label. A command that uses a name past those carries the value in an `export` line, so in auto mode it asks and its prompt shows the value, and `claude -p` in auto mode refuses it; `/modpack` says so.
+- On screen, for a name past the pool. The pack can set four names per kind of secret, one per pack key, one per key variable and one for the judge's key variable, and 32 without a label. A command that uses a name past those carries the value in an `export` line, so in auto mode it asks and its prompt shows the value, and `claude -p` in auto mode refuses it; `/modpack` says so.
 - In `claude -p` output. When a Write that restores a secret is refused at its approval step, the stream-json output carries the real value: `result.permission_denials` holds the refused call's input. The transcript does not.
 - In the transcript, for a command a Code Mode script builds from an unmasked value. It runs with the value in it, and the transcript keeps the script's calls as Claude Code recorded them, value included (see With Code Mode on, below).
 
@@ -319,6 +352,7 @@ Everywhere else, Claude and its prompts show the name:
 It masks every row the conversation keeps: prompts, `!` output, Claude's replies, tool results, attachments, hook context, notes, compaction summaries, notices and the message queue's record. It cannot change the record of a tool call, which Claude Code keeps as the call was made. Each new agent's task ends with a line that explains the names.
 
 - A `$CCMP_` name in file content always becomes the value, so Claude cannot write the name itself into a file.
+- A fake key typed into a test is masked like a real one, and a redaction marker in written content is refused. So the pack's system prompt section tells Claude to have a test generate random fake keys when it runs, or to write such a file with a throwaway script that generates them.
 - A name with no secret behind it is refused, with a note that tells Claude to read the secret's source again. Such a name is a made-up one, or one from before a restart whose secret has not been read since. A read counts at once: a script that reads a secret can use its name in its next command, after a restart too.
 - Names last with the conversation. The pack keeps each name with a keyed tag of its value, never the value, in the transcript. So a secret read again after a resume gets back its name, whether a new process resumed the conversation or `/resume` did. The pack keeps the names at the end of each turn, so a secret first read in a turn that a stopped process cut short gets a new name.
 - Values do not last past the process. After a restart a name holds no secret until its secret is read again. A reload keeps the values: the pack finds them in the environment and checks each against its tag. `/clear`, or a switch to another conversation, takes each value the new conversation does not hold out of the environment. Switching Secret masking off takes the values out of the environment at the reload that follows. A toast names any value it could not unset, which then stays until Claude Code exits.
@@ -337,7 +371,13 @@ Results are masked as each tool returns them, so a Code Mode script gets the nam
 
 ### Diagrams
 
-Diagrams asks Claude to draw each new diagram with D2 or nomnoml, never Mermaid, and draws each closed `d2` or `nomnoml` fence in place. The terminal shows a picture where it can show pictures (kitty, Ghostty, or iTerm2 3.5 and later under fullscreen rendering), else D2's text drawing, else the source. A diagram whose text drawing is wider than the pane shows its source under one dim line: "Too wide to draw here." The desktop app, VS Code and the mobile apps draw an SVG. D2 needs the `d2` command on your PATH; nomnoml needs nothing.
+Diagrams asks Claude to draw each new diagram with D2 or nomnoml, never Mermaid, and draws each closed `d2` or `nomnoml` fence in place. The terminal shows a picture where it can show pictures (kitty, Ghostty, or iTerm2 3.5 and later under fullscreen rendering), else D2's text drawing, else the source. A diagram whose text drawing is wider than the pane shows its source under one dim line: "Too wide to draw here." So the system prompt section asks Claude for a narrow diagram: top to bottom, at most three shapes side by side, label lines of about 20 characters, and details in the prose around the diagram rather than in its shapes. Nothing enforces it; with Diagram check on, `check_diagram` measures the width, so Claude can see a diagram is too wide before you do. The section is the same text for the whole session, whatever the size of the pane. The desktop app, VS Code and the mobile apps draw an SVG. D2 needs the `d2` command on your PATH; nomnoml needs nothing.
+
+D2's text drawing gives every character one cell, but a terminal gives a Korean, Japanese or Chinese character, or an emoji, two. The pack takes that many cells of padding out of each label's row, so the boxes stay in line. A label with too little padding around it leaves its row a little off.
+
+A picture is drawn with the bundled Noto Sans, which holds Latin, Greek and Cyrillic, and no arrow or check mark. For a label with anything else (another script, a symbol, an emoji), the pack takes fonts from your system: ones that fontconfig (`fc-list`) says hold the label's characters, or else ones at the paths where macOS, Windows or a Linux distribution keeps a font for that script, for symbols or for emoji. Where your system has none, Hangul, kana and the Han characters that Korean uses are drawn with the bundled Noto Sans KR, and anything else shows as empty boxes. `fc-list` gets only the code points of the label's characters. The pack reads at most eight font files for a picture, each of at most 32 MiB.
+
+resvg 2.6.2 sets three limits on those fonts. It draws no colour font, so an emoji shows only where your system has an outline emoji font, such as DejaVu Sans or Noto Emoji. A label in a script that joins letters into new shapes, such as Devanagari or Bengali, can show boxes: resvg drops a fallback font that shapes the label into a different number of glyphs. And a character that no font holds can leave the characters after it in its label as boxes too.
 
 A Mermaid fence shows as a one-line notice, and Claude is asked once to redraw it. Claude still reads, quotes and edits an existing Mermaid file when you ask, and you see the notice in place of each Mermaid diagram. A fence that quotes a Mermaid diagram from a `.mmd`, `.mermaid` or Markdown file that Claude read in the same turn gets no redraw request. An edited copy gets one. With the Mermaid policy set to block, the default, a Write or Edit that adds a Mermaid fence or writes a `.mmd` or `.mermaid` file is refused, except under the exempt paths. So an edit of a `.mmd` file needs an exempt path or the steer policy.
 
@@ -345,7 +385,7 @@ Diagrams hooks Read while it is on, to see each Mermaid source Claude reads. Wit
 
 ### Diagram check
 
-Diagram check needs Diagrams on. It adds the `check_diagram` tool, which checks D2 or nomnoml source and returns each error at its line and column.
+Diagram check needs Diagrams on. It adds the `check_diagram` tool, which checks D2 or nomnoml source and returns each error at its line and column. For a clean D2 diagram it also gives the width of its text drawing, laid out with `Diagrams · D2 layout`, and says when that is over the 76 columns an 80-column reply leaves, with how to narrow it.
 
 Outside auto mode, Claude Code asks before each `check_diagram` call: a plugin tool that only reads still goes through the permission check. To let it run without asking, add `mcp__cc-modpack__check_diagram` to `permissions.allow` in your own settings. The pack writes no allow rules.
 
@@ -394,6 +434,9 @@ Each check below needs something this build did not have. [docs/spikes.md](docs/
 - Real keys. Every judge and provider path ran against local stand-ins. A live run needs a TypeSafe key, an OpenRouter key, and a key for each of MiniMax, Moonshot, Z.ai and DeepSeek.
 - Desktop and VS Code. Diagrams drawn as SVG in replies and the Mermaid notice passed only the plugin test kit. They need a desktop session and a VS Code session. The `SendUserFile` guard passed only the kit too, because no session run here offered that tool.
 - Pictures in a real terminal. No one has looked at a diagram drawn as a picture in kitty, Ghostty or iTerm2. That needs a person at such a terminal.
+- Fonts inside Claude Code. The font finder ran outside Claude Code, in Bun on Ubuntu, with real fontconfig, real font files and the vendored resvg: Korean, Japanese, Chinese, Thai, Hebrew and Arabic labels, arrows and check marks drew. Inside Claude Code, `fc-list` and a font read in ranges passed only fakes. No one has checked the font paths for macOS and Windows.
+- Keys from environment variables inside Claude Code. Reading the key variables and `Judge · key variable` passed only fakes in the plugin test kit. No one has run it in a Claude Code session, or its PowerShell path on Windows.
+- `/modpack keys` inside Claude Code. It asks the engine to run `/plugin configure cc-modpack@cc-modpack` once the session is idle, which the test kit never reaches, so no one has seen it open the screen. If it does not, type that line.
 
 ## Development
 
@@ -407,7 +450,7 @@ scripts/verify.sh
 
 `scripts/verify.sh` is the gate. It needs `claude`, `bun`, `sha256sum` and a `grep` with `-P` (GNU grep), and it fetches TypeScript 5.9.3 through `bunx`. It was run on Linux only. A fresh clone also needs `tmux`: `.claude-plugin/types/` is not in git, and only an interactive `claude --plugin-dir` load lays those types, so the script starts one in a private tmux server. Each `claude` run gets a throwaway config folder, so the script never reads or writes your own settings.
 
-It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 574 tests in 25 files.
+It checks, in order: the vendored files against `hooks/vendor/SHA256SUMS`, `claude plugin validate`, that `plugin.json` matches the feature table (`scripts/drift.ts`), `tsc` with the strict `tsconfig.json`, the tests under `claude plugin test`, and that no `any`, non-null `!` or `as unknown as` slipped in. On Claude Code 2.1.337 it passes 617 tests in 27 files.
 
 To try your working copy, start `claude --plugin-dir <path to your clone>`. It loads the pack from disk for that session. An interactive load also lays Claude Code's plugin types in `.claude-plugin/types/`, which `tsc` needs.
 

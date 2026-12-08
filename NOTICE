@@ -38,6 +38,10 @@ Noto Sans 2.004 (NotoSans-Regular.ttf), in hooks/vendor/font/
 Copyright 2015 Google LLC. All Rights Reserved.
 SIL Open Font License 1.1; full text in hooks/vendor/font/LICENSE
 
+Noto Sans KR 2.004 (NotoSansKR-Regular.otf), in hooks/vendor/font/, unchanged
+Copyright 2014-2021 Adobe (http://www.adobe.com/)
+SIL Open Font License 1.1; full text in hooks/vendor/font/LICENSE-NotoSansKR
+
 D2 (Mozilla Public License 2.0, https://d2lang.com) is not part of this
 product. The pack runs the d2 command when it is installed.
 

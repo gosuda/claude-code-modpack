@@ -11,6 +11,7 @@ import {
   READ_KEPT,
   absolute,
   addsMermaid,
+  alignWide,
   countMermaid,
   drawnEngine,
   editedText,
@@ -279,7 +280,7 @@ async function settle<V>($: EngineInterface, cache: Drawings<V>, key: string, dr
 
 async function drawText($: EngineInterface, source: string, style: RenderOptions, fellBack: (note: string) => void): Promise<TextDrawing> {
   const drawn = await render($, 'd2', source, 'text', style)
-  return drawn.kind === 'text' ? { kind: 'text', text: drawn.text.trimEnd() } : sourceFor('d2', drawn, fellBack)
+  return drawn.kind === 'text' ? { kind: 'text', text: alignWide(drawn.text.trimEnd()) } : sourceFor('d2', drawn, fellBack)
 }
 
 /** The picture, sized by the SVG's own width, with D2's text drawing or the source as its alt; else the text drawing, else the source. */

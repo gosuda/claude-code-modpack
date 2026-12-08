@@ -1,6 +1,6 @@
 import type { EngineInterface, HttpResponse } from 'claude-code'
 import * as v from '../vendor/valibot/index.mjs'
-import type { Judge, JudgeBackend, ModpackConfig } from './config'
+import type { Judge, JudgeBackend, ModpackConfig, Secret } from './config'
 import { FEATURES, PLUGIN, VERSION, type FeatureId } from './features'
 import {
   buildQuestions,
@@ -8,6 +8,7 @@ import {
   deriveVerdict,
   renderScorecard,
   reviewParts,
+  riskOf,
   type Answer,
   type Answers,
   type PartResult,
@@ -17,6 +18,7 @@ import {
   type Subject,
   type Verdict,
 } from './judge.lib'
+import { JUDGE_KEY_FIELDS, howToSet, readEnvKeys, type EnvKeys, type ProcessHost } from './key-variable'
 import type { Outbound } from './outbound'
 import { oneLine, type Receipts } from './receipts'
 
@@ -27,9 +29,9 @@ import { oneLine, type Receipts } from './receipts'
 // The wire follows omp's packages/ai/src/judgment/{types,systemone,wire}.ts
 // (MIT, oh-my-pi 19.4.3, commit cadb3e7) and the transport rules of
 // dstack-reflector's scripts/codex-reflector.py (Apache License 2.0, commit
-// ec7e529), rewritten here: one attempt per call, since a backoff sleep
-// would spend the calling hook's 10 s budget (HookBudget) where a fetch
-// spends none; at most 8 calls in flight per load, not per review; and a
+// ec7e529), rewritten here: a transient failure is sent once more at once,
+// with no backoff, since a sleep would spend the calling hook's 10 s budget
+// (HookBudget) where a fetch spends none; at most 8 calls in flight per load, not per review; and a
 // stop after HTTP 401 or 403 lasts for the load, not one review.
 //
 // Neither ask nor review throws: each resolves an answer or the cause of
@@ -38,7 +40,7 @@ import { oneLine, type Receipts } from './receipts'
 // passed to a method.
 
 /** The parts of `$` the judge uses. The engine's `$` is one. */
-export type Host = {
+export type Host = ProcessHost & {
   readonly http: Pick<EngineInterface['http'], 'fetch'>
   readonly clock: Pick<EngineInterface['clock'], 'now'>
 }
@@ -48,11 +50,15 @@ export type AskResult =
   | { readonly kind: 'unavailable'; readonly reason: string }
 
 export type ReviewResult =
-  | { readonly kind: 'scorecard'; readonly verdict: Verdict; readonly scorecard: string }
+  | { readonly kind: 'scorecard'; readonly verdict: Verdict; readonly risk: number; readonly scorecard: string }
   | { readonly kind: 'skipped'; readonly reason: string }
 
 /** Each review, and each ask, has this long from its call to its last answer. */
 export const DEADLINE_MS = 90_000
+/** Sends per call: a transient failure is sent once more, at once. */
+export const ATTEMPTS = 2
+/** The statuses a second send may get past: a server or gateway error. A 429 is not one: a send at once meets the same limit. */
+export const RETRIED: ReadonlySet<number> = new Set([500, 502, 503, 504])
 /** The most judge calls in flight at once in one load of the module. */
 export const MAX_IN_FLIGHT = 8
 /** /modpack's line for each judge feature while judge_backend is openrouter (docs/spikes.md S6 is owed). */
@@ -83,36 +89,56 @@ const ScoreReply = v.object({ type: v.literal('score'), probabilities: v.record(
 const RefusalReply = v.object({ type: v.literal('refusal') })
 
 /**
- * The judge of one load of the module: its settings, the outbound gate every
- * text passes, the load's in-flight slots, and whether it stopped. register.ts
- * makes it (judgeFor) only while a feature that uses the judge is on.
+ * The judge of one load of the module: its settings, the variable its key
+ * may come from, the outbound gate every text passes, the load's in-flight
+ * slots, and whether it stopped. register.ts makes it (judgeFor) only while
+ * a feature that uses the judge is on.
  */
 export class JudgeClient {
   readonly settings: Judge
+  readonly env: EnvKeys
   readonly outbound: Outbound
-  readonly #onStop: (cause: string) => void
+  readonly #fellBack: (note: string) => void
   readonly #waiting: (() => void)[] = []
   #inFlight = 0
   #stopCause: string | null = null
+  #isKeyNoted = false
 
-  constructor(settings: Judge, outbound: Outbound, onStop: (cause: string) => void) {
+  constructor(settings: Judge, env: EnvKeys, outbound: Outbound, fellBack: (note: string) => void) {
     this.settings = settings
+    this.env = env
     this.outbound = outbound
-    this.#onStop = onStop
+    this.#fellBack = fellBack
   }
 
-  /** The key to send, or why nothing may be sent: the judge stopped, or no usable key is set. */
+  /** The key in use, first found: the judge key variable's, the backend's own variable's, the key field's. */
+  get key(): Secret | null {
+    return this.env.judge.key ?? this.env.key(JUDGE_KEY_FIELDS[this.settings.backend]) ?? this.settings.key
+  }
+
+  /** The key to send, or why nothing may be sent: the judge stopped, or no usable key is set. Call it after readEnvKeys. */
   admit(): { readonly key: string } | { readonly cause: string } {
     if (this.#stopCause !== null) return { cause: this.#stopCause }
-    const { key, backend } = this.settings
-    return key === null ? { cause: `no usable ${KEY_NAMES[backend]} key is set` } : { key: key.reveal() }
+    const { key } = this
+    if (key !== null) return { key: key.reveal() }
+    const { name } = this.env.judge
+    const how = howToSet(this.env, JUDGE_KEY_FIELDS[this.settings.backend])
+    return { cause: `no usable ${KEY_NAMES[this.settings.backend]} key is set` + (name === null ? '' : `, and $${name} gave none`) + '; ' + how }
   }
 
-  /** Stops the judge for the rest of the load. The first stop calls onStop, which leaves the receipt. */
+  /** Stops the judge for the rest of the load. The first stop leaves a receipt. */
   stop(cause: string): void {
     if (this.#stopCause !== null) return
     this.#stopCause = cause
-    this.#onStop(cause)
+    this.#fellBack('the judge stopped for this load: ' + cause)
+  }
+
+  /** Leaves a receipt, once per load, when the variable named could not be used. */
+  noteKeyRead(): void {
+    const { read } = this.env.judge
+    if (this.#isKeyNoted || read?.kind !== 'failed') return
+    this.#isKeyNoted = true
+    this.#fellBack(read.reason + ', so the judge uses its key field')
   }
 
   /** Waits, first come first served, for one of the load's MAX_IN_FLIGHT slots. Resolves the call that frees it. */
@@ -137,20 +163,31 @@ export class JudgeClient {
  * is OpenRouter, each such feature's /modpack line says it is unchecked; a
  * stop after HTTP 401 or 403 leaves a receipt on each.
  */
-export function judgeFor(config: ModpackConfig, outbound: Outbound, receipts: Receipts): JudgeClient | null {
-  const users: FeatureId[] = []
-  let settings: Judge | undefined
-  for (const { id } of FEATURES) {
-    const feature = config[id]
-    if (!feature.enabled || !('judge' in feature)) continue
-    users.push(id)
-    settings ??= feature.judge
-  }
-  if (settings === undefined) return null
+export function judgeFor(config: ModpackConfig, env: EnvKeys, outbound: Outbound, receipts: Receipts): JudgeClient | null {
+  const users = judgeUsers(config)
+  const settings = judgeSettings(config)
+  if (settings === null) return null
   if (settings.backend === 'openrouter') for (const id of users) receipts.note(id, OPENROUTER_UNCHECKED)
-  return new JudgeClient(settings, outbound, (cause) => {
-    for (const id of users) receipts.fellBack(id, 'the judge stopped for this load: ' + cause)
+  return new JudgeClient(settings, env, outbound, (note) => {
+    for (const id of users) receipts.fellBack(id, note)
   })
+}
+
+/** The switched-on features that use the judge, in feature-table order. */
+function judgeUsers(config: ModpackConfig): readonly FeatureId[] {
+  return FEATURES.flatMap(({ id }) => {
+    const feature = config[id]
+    return feature.enabled && 'judge' in feature ? [id] : []
+  })
+}
+
+/** The judge settings, one for every feature that uses the judge (config.ts), or null while none is on. */
+export function judgeSettings(config: ModpackConfig): Judge | null {
+  for (const id of judgeUsers(config)) {
+    const feature = config[id]
+    if (feature.enabled && 'judge' in feature) return feature.judge
+  }
+  return null
 }
 
 /**
@@ -162,6 +199,8 @@ export function judgeFor(config: ModpackConfig, outbound: Outbound, receipts: Re
 export async function ask($: Host, judge: JudgeClient, state: { readonly [key: string]: string }, questions: Questions): Promise<AskResult> {
   try {
     const deadline = (await $.clock.now()) + DEADLINE_MS
+    await readEnvKeys($, judge.env)
+    judge.noteKeyRead()
     const admitted = judge.admit()
     if ('cause' in admitted) return { kind: 'unavailable', reason: admitted.cause }
     let sentState: { readonly [key: string]: string }
@@ -188,6 +227,8 @@ export async function ask($: Host, judge: JudgeClient, state: { readonly [key: s
 export async function review($: Host, judge: JudgeClient, subject: Subject): Promise<ReviewResult> {
   try {
     const deadline = (await $.clock.now()) + DEADLINE_MS
+    await readEnvKeys($, judge.env)
+    judge.noteKeyRead()
     const admitted = judge.admit()
     if ('cause' in admitted) return { kind: 'skipped', reason: admitted.cause }
     let parts: ReviewParts
@@ -206,7 +247,7 @@ export async function review($: Host, judge: JudgeClient, subject: Subject): Pro
       const failed = results.find((result) => 'cause' in result)
       return { kind: 'skipped', reason: failed !== undefined && 'cause' in failed ? failed.cause : 'the judge gave no verdict' }
     }
-    return { kind: 'scorecard', verdict, scorecard: renderScorecard(subject.route, results, parts.completenessJudged) }
+    return { kind: 'scorecard', verdict, risk: riskOf(subject.route, results), scorecard: renderScorecard(subject.route, results, parts.completenessJudged) }
   } catch (error) {
     return { kind: 'skipped', reason: 'the judge failed: ' + oneLine(error) }
   }
@@ -266,8 +307,9 @@ function redactQuestions(outbound: Outbound, questions: Questions): Questions {
 }
 
 /**
- * One judge call: waits for a slot, then sends once, under the time left to
- * the deadline, with redirects not followed. A 401 or 403 stops the judge.
+ * One judge call: waits for a slot, then sends under the time left to the
+ * deadline, with redirects not followed. A thrown fetch or a RETRIED status
+ * is sent once more at once. A 401 or 403 stops the judge.
  */
 async function call(
   $: Host,
@@ -278,30 +320,38 @@ async function call(
 ): Promise<PartResult> {
   const free = await judge.slot()
   try {
-    // Checked again: the judge may have stopped, or the time run out, while this call waited.
-    const admitted = judge.admit()
-    if ('cause' in admitted) return { cause: admitted.cause }
-    const left = deadline - (await $.clock.now())
-    if (left <= 0) return { cause: TIMED_OUT }
-    const { backend, origin, model } = judge.settings
-    let response: HttpResponse
-    try {
-      response = await $.http.fetch(origin + PATHS[backend], {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + admitted.key, 'Content-Type': 'application/json', Accept: 'application/json', 'user-agent': USER_AGENT },
-        body: JSON.stringify({ model: backend === 'openrouter' ? (OPENROUTER_MODELS.get(model) ?? model) : model, state, questions }),
-        redirect: 'manual',
-        timeoutMs: Math.ceil(left),
-      })
-    } catch (error) {
-      return { cause: (await $.clock.now()) >= deadline ? TIMED_OUT : 'judge request failed: ' + oneLine(error) }
+    let failure: PartResult = { cause: TIMED_OUT }
+    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+      // Checked at each attempt: the judge may have stopped, or the time run out, meanwhile.
+      const admitted = judge.admit()
+      if ('cause' in admitted) return { cause: admitted.cause }
+      const left = deadline - (await $.clock.now())
+      if (left <= 0) return { cause: TIMED_OUT }
+      const { backend, origin, model } = judge.settings
+      let response: HttpResponse
+      try {
+        response = await $.http.fetch(origin + PATHS[backend], {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + admitted.key, 'Content-Type': 'application/json', Accept: 'application/json', 'user-agent': USER_AGENT },
+          body: JSON.stringify({ model: backend === 'openrouter' ? (OPENROUTER_MODELS.get(model) ?? model) : model, state, questions }),
+          redirect: 'manual',
+          timeoutMs: Math.ceil(left),
+        })
+      } catch (error) {
+        if ((await $.clock.now()) >= deadline) return { cause: TIMED_OUT }
+        failure = { cause: 'judge request failed: ' + oneLine(error) }
+        continue
+      }
+      const failed = `judge request failed: HTTP ${response.status}`
+      if (response.status === 401 || response.status === 403) {
+        judge.stop(failed)
+        return { cause: failed }
+      }
+      if (response.ok) return readReply(response.text, questions)
+      if (!RETRIED.has(response.status)) return { cause: failed }
+      failure = { cause: failed }
     }
-    const failed = `judge request failed: HTTP ${response.status}`
-    if (response.status === 401 || response.status === 403) {
-      judge.stop(failed)
-      return { cause: failed }
-    }
-    return response.ok ? readReply(response.text, questions) : { cause: failed }
+    return failure
   } finally {
     free()
   }

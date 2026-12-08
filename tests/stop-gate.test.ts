@@ -2,6 +2,7 @@ import type { HttpResponse, On } from 'claude-code'
 import { expect, mock, test, type Engine } from 'claude-code/testing'
 import type { ReviewResult } from '../hooks/core/judge'
 import { buildQuestions } from '../hooks/core/judge.lib'
+import { STOP_ADVICE } from '../hooks/features/stop-gate.lib'
 import { outcomeOf, readStop, renderTranscript, skipOf } from '../hooks/features/stop-gate.lib'
 import * as v from '../hooks/vendor/valibot/index.mjs'
 
@@ -67,9 +68,10 @@ const modpack = async ($: Engine): Promise<string> =>
   (await $.command.run({ command: 'modpack', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 140 } })).text ?? ''
 
 const BLOCK =
-  'Stop gate review FAIL:\n' +
-  '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.\n' +
-  'Judged by stub-judge-1.'
+  'Stop gate review ERROR @0.95:\n' +
+  '- correctness: material defect (P(defect)=0.95) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.\n' +
+  'Judged by stub-judge-1.\n' +
+  STOP_ADVICE
 
 test('off: the Stop gate registers nothing, so a stop settles with no review', { options: { typesafe_key: KEY } }, async ($, on) => {
   const seen = world(on)
@@ -86,7 +88,7 @@ test('a FAIL blocks once with the scorecard, and the re-stop settles unreviewed'
   expect(request?.url).toBe('https://api.typesafe.ai/v1/systemone')
   expect(request?.body.state).toEqual({ subject: DONE })
   expect(request?.body.questions).toEqual(buildQuestions('stop', '', true))
-  expect(seen.toasts).toEqual(['cc-modpack: Stop gate review FAIL. Claude goes on with the scorecard.'])
+  expect(seen.toasts).toEqual(['cc-modpack: Stop gate review ERROR @0.95. Claude goes on with the scorecard.'])
 
   // Claude went on and stopped again: the engine marks the stop chain active.
   expect(await stop($, DONE, true)).toEqual(BENEATH)
@@ -103,9 +105,9 @@ test('the gate blocks from a defect probability of 0.9; below it the stop settle
   defect = 0.05
   expect(await stop($, DONE)).toEqual(BENEATH)
   expect(seen.toasts).toEqual([
-    'cc-modpack: Stop gate review FAIL. Claude goes on with the scorecard.',
-    'cc-modpack: Stop gate review UNCERTAIN.',
-    'cc-modpack: Stop gate review PASS.',
+    'cc-modpack: Stop gate review ERROR @0.90. Claude goes on with the scorecard.',
+    'cc-modpack: Stop gate review WARN @0.89.',
+    'cc-modpack: Stop gate review PASS @0.05.',
   ])
   expect([seen.requests.length, seen.beneath]).toEqual([3, 2])
 })
@@ -114,12 +116,14 @@ test('with no key the review is skipped with a notice, nothing blocks, and /modp
   const seen = world(on)
   expect(await stop($, DONE)).toEqual(BENEATH)
   expect([seen.requests.length, seen.beneath]).toEqual([0, 1])
-  expect(seen.toasts).toEqual(['cc-modpack: Stop gate review skipped: no usable TypeSafe key is set.'])
-  expect(await modpack($)).toMatch(/Stop gate +on, fell back: review skipped: no usable TypeSafe key is set\n/)
+  expect(seen.toasts).toEqual(['cc-modpack: Stop gate review skipped: no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY and approve it in /config (Keys · approved variables).'])
+  expect(await modpack($)).toMatch(/Stop gate +on, fell back: review skipped: no usable TypeSafe key is set; run \/modpack keys, or set TYPESAFE_API_KEY and approve it in \/config \(Keys · approved variables\)\n/)
 })
 
 test('a judge failure never blocks: an HTTP error, a refused fetch or a malformed answer each skip with a notice', { options: ON }, async ($, on) => {
-  const answers: (HttpResponse | { readonly deny: string })[] = [respond(500, 'down'), { deny: 'web fetch refused by policy' }, respond(200, '{"answers":{}}')]
+  // A 500 and a refused fetch are each sent twice: a transient failure is sent once more.
+  const refused = { deny: 'web fetch refused by policy' }
+  const answers: (HttpResponse | { readonly deny: string })[] = [respond(500, 'down'), respond(500, 'down'), refused, refused, respond(200, '{"answers":{}}')]
   const seen = world(on, () => answers[seen.requests.length - 1] ?? respond(500, 'none left'))
   for (let n = 0; n < 3; n += 1) expect(await stop($, DONE)).toEqual(BENEATH)
   expect(seen.toasts).toEqual([
@@ -128,7 +132,7 @@ test('a judge failure never blocks: an HTTP error, a refused fetch or a malforme
     'cc-modpack: Stop gate review skipped: judge request failed: cc-modpack: $.http.fetch: web fetch refused by policy.',
     'cc-modpack: Stop gate review skipped: judge answer was malformed.',
   ])
-  expect([seen.requests.length, seen.beneath]).toEqual([3, 3])
+  expect([seen.requests.length, seen.beneath]).toEqual([5, 3])
   const text = await modpack($)
   expect(text).toMatch(/Stop gate +on, fell back: review skipped: judge request failed: HTTP 500/)
   expect(text).toContain('review skipped: judge answer was malformed')
@@ -251,10 +255,14 @@ test('renderTranscript labels each row with text by its role and leaves out rows
 })
 
 test('outcomeOf: only a FAIL blocks, and a skip leaves its notice as the receipt', () => {
-  const scorecard = (verdict: 'PASS' | 'UNCERTAIN' | 'FAIL'): ReviewResult => ({ kind: 'scorecard', verdict, scorecard: 'card' })
-  expect(outcomeOf(scorecard('FAIL'))).toEqual({ kind: 'block', reason: 'Stop gate review FAIL:\ncard', toast: 'cc-modpack: Stop gate review FAIL. Claude goes on with the scorecard.' })
-  expect(outcomeOf(scorecard('UNCERTAIN'))).toEqual({ kind: 'settle', toast: 'cc-modpack: Stop gate review UNCERTAIN.' })
-  expect(outcomeOf(scorecard('PASS'))).toEqual({ kind: 'settle', toast: 'cc-modpack: Stop gate review PASS.' })
+  const scorecard = (verdict: 'PASS' | 'UNCERTAIN' | 'FAIL', risk: number): ReviewResult => ({ kind: 'scorecard', verdict, risk, scorecard: 'card' })
+  expect(outcomeOf(scorecard('FAIL', 0.93))).toEqual({
+    kind: 'block',
+    reason: 'Stop gate review ERROR @0.93:\ncard\nFrom the cc-modpack Stop gate, not the user. @ is the highest P(defect); the gate blocks from 0.90. Fix each material defect above, or say in one line why the judge is wrong, then finish.',
+    toast: 'cc-modpack: Stop gate review ERROR @0.93. Claude goes on with the scorecard.',
+  })
+  expect(outcomeOf(scorecard('UNCERTAIN', 0.12))).toEqual({ kind: 'settle', toast: 'cc-modpack: Stop gate review WARN @0.12.' })
+  expect(outcomeOf(scorecard('PASS', 0))).toEqual({ kind: 'settle', toast: 'cc-modpack: Stop gate review PASS @0.00.' })
   expect(outcomeOf({ kind: 'skipped', reason: 'judge request timed out' })).toEqual(skipOf('judge request timed out'))
   expect(skipOf('the Stop event was malformed')).toEqual({
     kind: 'skip',

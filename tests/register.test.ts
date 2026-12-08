@@ -4,6 +4,7 @@ import { parse } from '../hooks/core/config'
 import { FEATURES } from '../hooks/core/features'
 import { gui } from '../hooks/core/gui'
 import { hiddenTools, install, ownKeys, type FeatureContext, type FeatureModules } from '../hooks/core/install'
+import { EnvKeys } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
 import { Receipts } from '../hooks/core/receipts'
 import { startOne } from '../hooks/core/start'
@@ -17,7 +18,7 @@ const run = ($: Engine, command: string) =>
 const set = ($: Engine, key: string, value: string | number | boolean) =>
   $.config.set({ key, value, previous: value, provider: { plugin: 'engine', tier: 'core' }, origin: { kind: 'composer' } })
 
-const context = (): FeatureContext => ({ outbound: new Outbound({}), ownKeys: [] })
+const context = (): FeatureContext => ({ outbound: new Outbound({}), ownKeys: [], env: new EnvKeys([], null) })
 
 test('install: an off feature registers nothing, an on one its hook and the load context, and a throw leaves a receipt while the rest install', async ($, on) => {
   const receipts = new Receipts()
@@ -189,6 +190,71 @@ test('with no option problems, session start shows no toast', { options: { loop_
   const raised = sessionFloor(on)
   await startSession($)
   expect(raised.toasts).toEqual([])
+})
+
+
+// Keys from the environment, and /modpack keys
+
+const KEY_FROM_ENV = 'ts-env-key-' + Math.random().toString(36).slice(2, 14)
+/** printenv answers from `values`; a name not in it is unset. */
+function printenvFloor(on: On, values: Readonly<Record<string, string>>): void {
+  on('process.run', ($$, e) => {
+    const value = e.argv[0] === 'printenv' ? values[e.argv[1] ?? ''] : undefined
+    return { value: { exitCode: value === undefined ? 1 : 0, stdout: value === undefined ? '' : value + '\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+}
+
+test('session start toasts a judge with no usable key, and how to set one', { options: { stop_gate: true } }, async ($, on) => {
+  const raised = sessionFloor(on)
+  printenvFloor(on, {})
+  await startSession($)
+  expect(raised.toasts).toEqual(['cc-modpack: no usable key for Judge (TypeSafe). Run /modpack keys.'])
+})
+
+test("an approved key field's own variable stands in for it: no toast, and /modpack says the variable's key is used", { options: { stop_gate: true, key_variables: 'TYPESAFE_API_KEY' } }, async ($, on) => {
+  const raised = sessionFloor(on)
+  printenvFloor(on, { TYPESAFE_API_KEY: KEY_FROM_ENV })
+  on('settings.read', () => ({ value: {} }))
+  await startSession($)
+  expect(raised.toasts).toEqual([])
+  const text = (await run($, 'modpack')).text ?? ''
+  expect(text).toMatch(/\n {2}typesafe_key +\$TYPESAFE_API_KEY is set; its key is used\n/)
+  expect(text).toMatch(/\n {2}minimax_key +not set\n/)
+  expect(text.includes(KEY_FROM_ENV)).toBe(false)
+})
+
+test('a variable not approved is never read, so its key is never used', { options: { stop_gate: true, typesafe_key: MARKER } }, async ($, on) => {
+  const raised = sessionFloor(on)
+  const read: string[] = []
+  on('process.run', ($$, e) => {
+    read.push(e.argv.join(' '))
+    return { value: { exitCode: 0, stdout: KEY_FROM_ENV + '\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('settings.read', () => ({ value: {} }))
+  await startSession($)
+  await run($, 'modpack')
+  expect(read).toEqual([])
+  expect(raised.toasts).toEqual([])
+  expect((await run($, 'modpack')).text ?? '').toMatch(/\n {2}typesafe_key +set\n/)
+})
+
+test('a key in use with neither its field nor its approved variable says how to set it in /modpack', { options: { stop_gate: true, key_variables: 'TYPESAFE_API_KEY' } }, async ($, on) => {
+  sessionFloor(on)
+  printenvFloor(on, {})
+  on('settings.read', () => ({ value: {} }))
+  await startSession($)
+  expect((await run($, 'modpack')).text ?? '').toMatch(/\n {2}typesafe_key +not set: run \/modpack keys, or set TYPESAFE_API_KEY\n/)
+})
+
+// The engine runs the /plugin configure that /modpack keys asks for once the session is idle, which a test never reaches.
+test('/modpack keys says what to do on the key screen it opens', { options: { loop_guard: true } }, async ($, on) => {
+  sessionFloor(on)
+  on('command.run', { command: 'plugin' }, () => ({ text: '' }))
+  await startSession($)
+  const result = await $.command.run({ command: 'modpack', args: ' keys ', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
+  expect(result.isTextDisplayOnly).toBe(true)
+  expect(result.text ?? '').toMatch(/^Opening \/plugin configure cc-modpack@cc-modpack\. The key fields come first/)
+  expect(result.text ?? '').toContain('TYPESAFE_API_KEY, OPENROUTER_API_KEY, MINIMAX_API_KEY, MOONSHOT_API_KEY, ZAI_API_KEY, DEEPSEEK_API_KEY')
 })
 
 const describeRow = ($: Engine, key: string) =>

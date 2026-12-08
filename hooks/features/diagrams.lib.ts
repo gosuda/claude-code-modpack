@@ -304,11 +304,117 @@ export function pictureColumns(size: Size | null, viewport: Viewport): number {
   return pictureBox(size, wanted, viewport).columns
 }
 
-/** Whether every line of a text drawing fits the viewport, so it can stand for the picture without wrapping. */
-export function fitsWidth(text: string, viewport: Viewport): boolean {
-  const { columns } = room(viewport)
-  return text.split('\n').every((line) => [...line].length <= columns)
+// D2's text drawing
+
+/**
+ * Whether a terminal draws the character two cells wide: Unicode's East Asian
+ * Wide and Fullwidth ranges (Hangul, kana, CJK ideographs, fullwidth forms)
+ * and the main emoji blocks. A character of ambiguous width counts as narrow,
+ * as terminals draw it unless they are set otherwise.
+ */
+export function isWide(char: string): boolean {
+  const code = char.codePointAt(0) ?? 0
+  return (
+    code >= 0x1100 &&
+    (code <= 0x115f ||
+      code === 0x2329 ||
+      code === 0x232a ||
+      (code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f) ||
+      (code >= 0xac00 && code <= 0xd7a3) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xfe10 && code <= 0xfe19) ||
+      (code >= 0xfe30 && code <= 0xfe6f) ||
+      (code >= 0xff00 && code <= 0xff60) ||
+      (code >= 0xffe0 && code <= 0xffe6) ||
+      (code >= 0x1f300 && code <= 0x1f64f) ||
+      (code >= 0x1f900 && code <= 0x1f9ff) ||
+      (code >= 0x20000 && code <= 0x3fffd))
+  )
 }
+
+/** The cells a line takes in a terminal: two for each wide character, one for any other. */
+export function cells(line: string): number {
+  let count = 0
+  for (const char of line) count += isWide(char) ? 2 : 1
+  return count
+}
+
+// Padding a row can lose: a space, or a cell of a horizontal edge.
+const isFill = (char: string | undefined): boolean => char === ' ' || char === '─'
+
+/** A box-drawing character or an arrowhead: part of a shape or an edge, never of a label. */
+function isFrame(char: string): boolean {
+  const code = char.codePointAt(0) ?? 0
+  return (code >= 0x2500 && code <= 0x257f) || code === 0x25b2 || code === 0x25b6 || code === 0x25bc || code === 0x25c0
+}
+
+const isLabel = (char: string | undefined): boolean => char !== undefined && char !== ' ' && !isFrame(char)
+
+/**
+ * D2's text drawing with its wide labels back on the grid. d2 0.10.1 gives
+ * every character one cell, but a terminal gives a wide one two, so each wide
+ * character pushes the rest of its row one cell to the right and the boxes
+ * around Korean labels lose their right edge. D2 sizes a box by the label's
+ * width in pixels, so the row has padding to give: for each label, as many
+ * cells of padding go as the label has wide characters. Half go before it and
+ * the rest after it, which keeps it centred; what the padding next to it
+ * cannot give goes from the padding further right, before the next label. A
+ * row with too little padding stays as near the grid as it can, and two
+ * labels keep a cell between them.
+ */
+export function alignWide(text: string): string {
+  return text.split('\n').map(alignRow).join('\n')
+}
+
+function alignRow(row: string): string {
+  const chars = [...row]
+  if (!chars.some((char) => isWide(char))) return row
+  const gone = new Set<number>()
+  let at = 0
+  while (at < chars.length) {
+    if (!isLabel(chars[at])) {
+      at += 1
+      continue
+    }
+    // A label runs through single spaces: "API 서버" is one label.
+    let end = at + 1
+    while (isLabel(chars[end]) || (chars[end] === ' ' && isLabel(chars[end + 1]))) end += 1
+    const wide = chars.slice(at, end).filter((char) => isWide(char)).length
+    if (wide > 0) {
+      // One cell of padding stays between two labels, so they do not run together.
+      const before: number[] = []
+      let left = at - 1
+      for (; left >= 0 && isFill(chars[left]) && !gone.has(left); left -= 1) before.push(left)
+      while (gone.has(left)) left -= 1
+      if (isLabel(chars[left])) before.pop()
+      const after: number[] = []
+      let right = end
+      for (; isFill(chars[right]); right += 1) after.push(right)
+      if (isLabel(chars[right])) after.pop()
+      const beyond: number[] = []
+      for (; right < chars.length && !isLabel(chars[right]); right += 1) if (isFill(chars[right])) beyond.push(right)
+      if (beyond.at(-1) === right - 1 && isLabel(chars[right])) beyond.pop()
+      const fromAfter = Math.min(wide - Math.min(Math.floor(wide / 2), before.length), after.length)
+      const fromBefore = Math.min(wide - fromAfter, before.length)
+      for (const index of [...before.slice(0, fromBefore), ...after.slice(0, fromAfter), ...beyond.slice(0, wide - fromBefore - fromAfter)]) gone.add(index)
+    }
+    at = end
+  }
+  return chars.filter((_, index) => !gone.has(index)).join('')
+}
+
+/** The cells the widest line of a text drawing takes. */
+export function textWidth(text: string): number {
+  return Math.max(0, ...text.split('\n').map(cells))
+}
+
+/** Whether every line of a text drawing fits the viewport, counted in cells, so it can stand for the picture without wrapping. */
+export function fitsWidth(text: string, viewport: Viewport): boolean {
+  return textWidth(text) <= room(viewport).columns
+}
+
+/** The columns a text drawing may take where no surface has measured: what room() leaves of DEFAULT_VIEWPORT. */
+export const NARROW_COLUMNS: number = room(DEFAULT_VIEWPORT).columns
 
 /**
  * The box of cells for a picture of `size` drawn `columns` wide: rows to keep its aspect,
@@ -325,7 +431,21 @@ export function pictureBox(size: Size, columns: number, viewport: Viewport): Box
 
 // The steer
 
-/** The system prompt section, the same text for every request of a load. */
+/** The width nudge of the steer, which the tests read: a guide, not a limit, and nothing enforces it. */
+export const NARROW: string =
+  'Keep each diagram narrow. It is drawn in a column that can be 80 characters wide, and a terminal that shows no pictures draws D2 as text, or shows only the source when that text is wider than the column. Lay it out top to bottom with at most three shapes side by side, keep each label line to about 20 characters, and put details in the prose around the diagram, not in its shapes and edges.'
+
+/**
+ * The system prompt section, the same text for every request of a load.
+ *
+ * It nudges toward a narrow diagram in fixed words. No pane size and no surface
+ * enters the text: a section whose bytes changed with the pane would miss the
+ * prompt cache at each resize. The guide's numbers are for the 76 columns that room()
+ * leaves of an 80-column pane, measured on d2 0.10.1's text drawing: three
+ * shapes side by side with 20-character labels take 69 columns and four with
+ * 16-character labels 77, while `direction: right` takes 70 for a chain of
+ * three labelled shapes and 99 for four.
+ */
 export function steerText(engine: DrawnEngine, policy: 'block' | 'steer', isCheckOn: boolean): string {
   const refused = policy === 'block' ? ', and outside the paths the user exempts, a file write that adds a Mermaid diagram or writes a .mmd or .mermaid file is refused' : ''
   return [
@@ -337,10 +457,13 @@ export function steerText(engine: DrawnEngine, policy: 'block' | 'steer', isChec
     'Use `' + engine + '` when either fits. Draw every new diagram this way, never in Mermaid: Mermaid is not drawn here' + refused + '.',
     'When the user asks you to read, quote or edit an existing Mermaid file, do it: the interface shows a notice in place of each Mermaid diagram.',
     '',
-    'Make each diagram easy to read: set a direction, group related nodes in containers, label each edge with what it carries, and keep to about 20 nodes. Split a bigger picture into several diagrams.',
-    '- D2: `direction: right`, `a -> b: label`, a container as `name: { ... }`, a sequence diagram as `shape: sequence-diagram`.',
-    '- nomnoml: `#direction: right`, `[a] -> [b]`, a class as `[Name|field: Type|method()]`, a nested diagram as `[api|[cache] -> [store]]`.',
-    ...(isCheckOn ? ['', 'Before you write a diagram, run the check_diagram tool on its source and fix every error it reports.'] : []),
+    'Make each diagram easy to read: group related nodes in containers, label each edge with what it carries, and keep to about 20 nodes. Split a bigger picture into several diagrams.',
+    NARROW,
+    '- D2: `direction: down`, `a -> b: label`, a container as `name: { ... }`, a sequence diagram as `shape: sequence-diagram`.',
+    '- nomnoml: `#direction: down`, `[a] -> [b]`, a class as `[Name|field: Type|method()]`, a nested diagram as `[api|[cache] -> [store]]`.',
+    ...(isCheckOn
+      ? ['', 'Before you write a diagram, run the check_diagram tool on its source and fix every error it reports. For D2 it also gives the width of the text drawing: when it says too wide, narrow the diagram and check again.']
+      : []),
   ].join('\n')
 }
 

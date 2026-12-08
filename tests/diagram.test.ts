@@ -34,6 +34,9 @@ function fake(...answers: Answer[]): { readonly $: Host; readonly calls: readonl
       read: async () => {
         throw new Error('a test file reads no files')
       },
+      stat: async () => {
+        throw new Error('a test file reads no files')
+      },
     },
     plugin: { root: '/plugin' },
   }

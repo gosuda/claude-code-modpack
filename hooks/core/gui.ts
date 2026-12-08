@@ -5,6 +5,7 @@ import { JUDGE_ORIGINS, refusal, type Issue, type ModpackConfig, type ParseResul
 import { FEATURES, GROUPS, PLUGIN, SECRET_KEYS, type OptionKey, type SecretKey } from './features'
 import { hiddenTools, type FeatureContext, type FeatureModules } from './install'
 import { ask, type JudgeClient } from './judge'
+import { KEY_VARIABLES, readEnvKeys, readKeyVariable, type KeyRead, type KeyVariable } from './key-variable'
 import type { Questions } from './judge.lib'
 import { oneLine, type Receipts, type Standing } from './receipts'
 import { CATALOG, type Router } from './routes'
@@ -81,9 +82,13 @@ export function gui(on: On, options: PluginOptions, parsed: ParseResult, modules
     if (parsed.issues.length > 0) $.ui.toast(problemsToast(parsed.issues.length))
     await $.command.register({
       name: 'modpack',
-      description: 'Show which cc-modpack features run, and what each fell back on. /modpack probe makes one paid call to each judge and provider in use.',
-      argumentHint: '[probe]',
+      description: 'Show which cc-modpack features run, and what each fell back on. /modpack keys opens the key screen; /modpack probe makes one paid call to each judge and provider in use.',
+      argumentHint: '[keys|probe]',
     })
+    // Before the starts, so Secret masking's masker and the outbound gate hold the keys from the variables.
+    await readEnvKeys($, ctx.env)
+    const keyless = neededKeyless(parsed.config, ctx)
+    if (keyless.length > 0) $.ui.toast(PLUGIN + ': no usable key for ' + keyless.join(', ') + '. Run /modpack keys.')
     await startFeatures($, parsed.config, receipts)
     // A start that failed hides its tools, and the engine may have asked for the list already.
     $.ui.invalidate('tool.list')
@@ -115,10 +120,10 @@ export function gui(on: On, options: PluginOptions, parsed: ParseResult, modules
 
   // Plain /modpack only reads; /modpack probe alone calls out, after the person confirms.
   on('command.run', { command: 'modpack' }, async ($, e) => ({
-    text: isProbe(e.args) ? await probe($, probeTargets(parsed.config, ctx)) : await status($, options, parsed, receipts),
+    text: isProbe(e.args) ? await probe($, probeTargets(parsed.config, ctx)) : isKeys(e.args) ? openKeys($) : await status($, options, parsed, receipts, ctx),
     isTextDisplayOnly: true,
   })).catch(($, e) => ({
-    text: isProbe(e.args) ? 'cc-modpack could not finish the probe.' : 'cc-modpack could not build its status.',
+    text: isProbe(e.args) ? 'cc-modpack could not finish the probe.' : isKeys(e.args) ? 'cc-modpack could not open the key screen. ' + TYPE_CONFIGURE : 'cc-modpack could not build its status.',
     isTextDisplayOnly: true,
   }))
 }
@@ -141,10 +146,49 @@ function featureRow(isOn: boolean, standing: Standing): string {
   }
 }
 
-function keyRow(options: PluginOptions, parsed: ParseResult, key: SecretKey): string {
+function fieldRow(options: PluginOptions, parsed: ParseResult, key: SecretKey): string {
   if (parsed.issues.some((issue) => issue.key === key)) return 'set, not usable'
   const raw = options[key]
   return typeof raw === 'string' && raw.trim() !== '' ? 'set' : 'not set'
+}
+
+/** A key's row: its field, and its own variable while the key is in use. */
+function keyRow(options: PluginOptions, parsed: ParseResult, key: SecretKey, variable: KeyVariable | null): string {
+  const field = fieldRow(options, parsed, key)
+  const read = variable?.read ?? null
+  if (read === null) return field
+  switch (read.kind) {
+    case 'set':
+      return '$' + KEY_VARIABLES[key] + ' is set; its key is used'
+    case 'unset':
+      return field === 'set' ? 'set' : field + ': run /modpack keys, or set ' + KEY_VARIABLES[key]
+    case 'failed':
+      return field + '; ' + read.reason
+    case 'unnamed':
+      return field
+    default: {
+      const unknown: never = read
+      return unknown
+    }
+  }
+}
+
+/** The judge key variable's row: whether its key is in use, never the key. */
+function variableRow(name: string, read: KeyRead): string {
+  switch (read.kind) {
+    case 'unnamed':
+      return 'not named'
+    case 'unset':
+      return '$' + name + ' is not set; the key field is used'
+    case 'set':
+      return '$' + name + ' is set; its key is used'
+    case 'failed':
+      return read.reason + '; the key field is used'
+    default: {
+      const unknown: never = read
+      return unknown
+    }
+  }
 }
 
 // The engine seats this built-in guard only under managed settings or a Team or Enterprise plan, and then lists it.
@@ -195,7 +239,7 @@ async function strayOptions($: EngineInterface, source: keyof typeof SETTINGS_FI
   return isStray ? where + ' hold ' + PLUGIN + ' options, which the engine ignores there; set them in /config' : undefined
 }
 
-async function status($: EngineInterface, options: PluginOptions, parsed: ParseResult, receipts: Receipts): Promise<string> {
+async function status($: EngineInterface, options: PluginOptions, parsed: ParseResult, receipts: Receipts, ctx: FeatureContext): Promise<string> {
   const { config, issues } = parsed
   const [telemetry, errorReporting, modelCalls, codeMode, attribution, plugins, project, local] = await Promise.all([
     $.env.get('DISABLE_TELEMETRY'),
@@ -211,13 +255,14 @@ async function status($: EngineInterface, options: PluginOptions, parsed: ParseR
   lines.push(...table(FEATURES.map((feature) => [feature.label, featureRow(config[feature.id].enabled, receipts.standing(feature.id))])))
 
   lines.push('', 'Keys (values are never shown)')
-  lines.push(...table(SECRET_KEYS.map((key) => [key, keyRow(options, parsed, key)])))
+  lines.push(...table(SECRET_KEYS.map((key) => [key, keyRow(options, parsed, key, ctx.env.variable(key))])))
 
   const judge = [config.stop_gate, config.edit_scorecard, config.plan_scorecard, config.judged_rules].flatMap((feature) =>
     feature.enabled ? [feature.judge] : [],
   )[0]
   const others: [string, string][] = [[SEC_DEFAULT, guardRow(plugins.value)]]
   if (judge !== undefined && judge.origin !== JUDGE_ORIGINS[judge.backend]) others.push(['Judge origin', judge.origin])
+  if (ctx.env.judge.name !== null) others.push(['Judge key variable', variableRow(ctx.env.judge.name, await readKeyVariable($, ctx.env.judge))])
   lines.push('', 'Session')
   lines.push(...table(others))
 
@@ -261,6 +306,52 @@ function isProbe(args: string): boolean {
   return args.trim() === 'probe'
 }
 
+function isKeys(args: string): boolean {
+  return args.trim() === 'keys'
+}
+
+// /modpack keys
+
+// The marketplace install's id, as the README's configure line names it.
+const CONFIGURE = 'configure ' + PLUGIN + '@' + PLUGIN
+const TYPE_CONFIGURE = 'Type /plugin ' + CONFIGURE + ' to enter your keys.'
+
+/**
+ * /modpack keys: runs /plugin configure for the pack, unawaited, since the
+ * engine runs a command once the session is idle, after this one ends. No
+ * plugin can write a sensitive option itself: $.config.set leaves such a
+ * field to its dialog. A run that fails leaves a toast with the command.
+ */
+function openKeys($: EngineInterface): string {
+  $.command.run({ command: 'plugin', args: CONFIGURE }).catch(() => {
+    $.ui.toast(PLUGIN + ': the key screen did not open. ' + TYPE_CONFIGURE)
+  })
+  return [
+    'Opening /plugin ' + CONFIGURE + '. The key fields come first: enter a key, leave the other fields as they are, and save. Then run /modpack to check it.',
+    'Keys can come from environment variables instead: ' + Object.values(KEY_VARIABLES).join(', ') + '. The pack reads only those listed in /config under Keys · approved variables.',
+  ].join('\n')
+}
+
+/** The judge's name in /modpack rows, by backend. */
+const JUDGE_NAMES = { typesafe: 'Judge (TypeSafe)', openrouter: 'Judge (OpenRouter)' } as const
+
+/**
+ * What a switched-on feature cannot do without, with no usable key: the
+ * judge, each provider a Subagent routing route names, and Ask model's
+ * default route. Ask model's other routes are optional, so they never toast.
+ */
+function neededKeyless(config: ModpackConfig, ctx: FeatureContext): readonly string[] {
+  const names: string[] = []
+  const { judge, routes } = ctx
+  if (judge !== undefined && judge.key === null) names.push(JUDGE_NAMES[judge.settings.backend])
+  if (routes === undefined) return names
+  const routing = config.subagent_routing
+  const needed = new Set<string>(routing.enabled ? [routing.explore, routing.plan, routing.general, ...routing.extra.map((entry) => entry.route)] : [])
+  if (config.ask_model.enabled) needed.add(config.ask_model.defaultRoute)
+  for (const provider of PROVIDERS) if (needed.has(provider) && routes.key(provider) === null) names.push(CATALOG[provider].name)
+  return names
+}
+
 /** One backend a switched-on feature uses: the judge, or a provider route. */
 type Target =
   | { readonly kind: 'judge'; readonly name: string; readonly judge: JudgeClient }
@@ -279,8 +370,8 @@ function probeTargets(config: ModpackConfig, ctx: FeatureContext): Targets {
   const keyless: string[] = []
   const { judge, routes } = ctx
   if (judge !== undefined) {
-    const name = 'Judge (' + (judge.settings.backend === 'openrouter' ? 'OpenRouter' : 'TypeSafe') + ')'
-    if (judge.settings.key === null) keyless.push(name)
+    const name = JUDGE_NAMES[judge.settings.backend]
+    if (judge.key === null) keyless.push(name)
     else calls.push({ kind: 'judge', name, judge })
   }
   const routing = config.subagent_routing
@@ -290,7 +381,7 @@ function probeTargets(config: ModpackConfig, ctx: FeatureContext): Targets {
   for (const provider of PROVIDERS) {
     if (!config.ask_model.enabled && !routed.has(provider)) continue
     const name = CATALOG[provider].name
-    if (settings[provider].key === null) keyless.push(name)
+    if (routes.key(provider) === null) keyless.push(name)
     else calls.push({ kind: 'route', name, provider, routes })
   }
   return { calls, keyless }

@@ -2,6 +2,7 @@ import type { AgentInfo, FsEntry, HttpResponse, On, ToolCallResult } from 'claud
 import { expect, mock, test, type Engine, type MockClock } from 'claude-code/testing'
 import { parse } from '../hooks/core/config'
 import { JudgeClient } from '../hooks/core/judge'
+import { EnvKeys } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
 import { utf8Length } from '../hooks/core/judge.lib'
 import { parseRule, type Rule } from '../hooks/core/rules.lib'
@@ -252,7 +253,7 @@ test('with no key nothing is sent, and the cause shows once', { options: { judge
   await reply($, 'CLAIM two')
   await clock.settle()
   expect(asked).toEqual([])
-  expect(rows()).toEqual([{ kind: 'notice', text: "Judged rules did not judge Claude's reply: no usable TypeSafe key is set.", agentId: undefined }])
+  expect(rows()).toEqual([{ kind: 'notice', text: "Judged rules did not judge Claude's reply: no usable TypeSafe key is set; run /modpack keys, or set TYPESAFE_API_KEY and approve it in /config (Keys · approved variables).", agentId: undefined }])
 })
 
 test('the content sent passes the outbound gate, then the cap, so a pack key never leaves, whole or cut', { options: ON }, async ($, on) => {
@@ -291,9 +292,9 @@ test('the install refuses to run without a judge or a rule book, before it regis
   const fellBack = (note: string): void => {
     notes.push(note)
   }
-  expect(() => installJudgedRules(on, settings, fellBack, { outbound, ownKeys: [] })).toThrow('no judge was set up for this load')
-  const judge = new JudgeClient(settings.judge, outbound, () => {})
-  expect(() => installJudgedRules(on, settings, fellBack, { outbound, ownKeys: [], judge })).toThrow('no rule book was set up for this load')
+  expect(() => installJudgedRules(on, settings, fellBack, { outbound, ownKeys: [], env: new EnvKeys([], null) })).toThrow('no judge was set up for this load')
+  const judge = new JudgeClient(settings.judge, new EnvKeys([], null), outbound, () => {})
+  expect(() => installJudgedRules(on, settings, fellBack, { outbound, ownKeys: [], env: new EnvKeys([], null), judge })).toThrow('no rule book was set up for this load')
   expect(notes).toEqual([])
 })
 

@@ -3,6 +3,7 @@ import { expect, mock, test, type Engine } from 'claude-code/testing'
 import { RE2JS } from '../hooks/vendor/re2js/index.js'
 import { parse } from '../hooks/core/config'
 import { ownKeys, type Enabled } from '../hooks/core/install'
+import { EnvKeys, KEY_VARIABLES } from '../hooks/core/key-variable'
 import { Outbound } from '../hooks/core/outbound'
 import { installSecretMasking } from '../hooks/features/secret-masking'
 import {
@@ -787,6 +788,8 @@ test('on: the prompt gains one section, last, the same bytes each time; off it g
   ])
   expect(JSON.stringify(again)).toBe(JSON.stringify(first))
   expect(first.sections.at(-1)?.text).toMatch(/^Secret masking is on\. .*never in single quotes\./s)
+  // A typed fake key in a test is masked like a real one, so the model is told to generate one.
+  expect(first.sections.at(-1)?.text).toContain('Have the test generate a random one when it runs')
 })
 
 test('off: the prompt gains no section', async ($, on) => {
@@ -873,7 +876,7 @@ test("on: a Write or Edit whose stored record would hold a secret has its row's 
 test('the outbound gate masks with the names the model sees, and sends nothing before the masker opens', async ($, on) => {
   const notes: string[] = []
   const gate = new Outbound({})
-  installSecretMasking(on, settingsOf(), (note) => notes.push(note), { outbound: gate, ownKeys: [] })
+  installSecretMasking(on, settingsOf(), (note) => notes.push(note), { outbound: gate, ownKeys: [], env: new EnvKeys([], null) })
   // The test's own session.append hook would be a second without a matcher, so the kit stores rows alone.
   mock.store(on)
   conversation(on)
@@ -898,7 +901,7 @@ class Broken extends RE2JS {
 
 test('a row that cannot be masked is stored with its text withheld, and leaves a receipt', async ($, on) => {
   const notes: string[] = []
-  installSecretMasking(on, { ...settingsOf(), extraPatterns: [new Broken()] }, (note) => notes.push(note), { outbound: new Outbound({}), ownKeys: [] })
+  installSecretMasking(on, { ...settingsOf(), extraPatterns: [new Broken()] }, (note) => notes.push(note), { outbound: new Outbound({}), ownKeys: [], env: new EnvKeys([], null) })
   mock.store(on)
   conversation(on)
   environment(on)
@@ -920,7 +923,7 @@ test('a call whose names cannot be checked is refused, and so is one whose resul
       if (note.startsWith('the placeholder key')) throw new Error('receipts broke')
       notes.push(note)
     },
-    { outbound: new Outbound({}), ownKeys: [] },
+    { outbound: new Outbound({}), ownKeys: [], env: new EnvKeys([], null) },
   )
   on('store.get', () => ({ deny: 'store locked' }))
   const ran = bottom(on)
@@ -1032,15 +1035,20 @@ const OWN_KEYS = { typesafe_key: 'ts1.' + BODY, openrouter_key: 'or1.' + BODY, m
 
 test(
   'every labelled name the pack can set is set and read under its own name, and a name past them goes into the command as an export line',
-  { options: { secret_masking: true, secret_masking_extra_patterns: 'pw-[a-z]{8,}', ...OWN_KEYS } },
+  { options: { secret_masking: true, secret_masking_extra_patterns: 'pw-[a-z]{8,}', ...OWN_KEYS, stop_gate: true, ask_model: true, judge_key_variable: 'JUDGE_KEY', key_variables: Object.values(KEY_VARIABLES).join(', ') } },
   async ($, on) => {
     const calls: EnvCalls = { sets: [], gets: [] }
     const vars = world(on, {}, {}, calls)
+    // The judge's key variable and each key field's own variable give keys of their own.
+    const variableKey = 'jk1.' + BODY
+    const envKeys: Readonly<Record<string, string>> = { JUDGE_KEY: variableKey, ...Object.fromEntries(Object.values(KEY_VARIABLES).map((name) => [name, name.toLowerCase() + '.' + BODY])) }
+    on('process.run', ($$, e) => ({ value: { exitCode: e.argv[0] === 'printenv' ? 0 : 1, stdout: (envKeys[e.argv[1] ?? ''] ?? '') + '\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
     on('settings.read', () => ({ value: {} }))
     const ran = bottom(on)
     const lines = (n: string): string => n + BODY + '\n' + BODY + n + '==\n'
     const secrets = [
       ...Object.values(OWN_KEYS),
+      ...Object.values(envKeys),
       ...many(4, (n) => '-----BEGIN RSA PRIVATE ' + 'KEY-----\n' + lines(n) + '-----END RSA PRIVATE KEY-----'),
       ...many(4, (n) => 'Bearer ' + 'tok' + n + BODY),
       ...many(4, (n) => 'sk-' + 'ant-api03-' + n + BODY),
@@ -1101,7 +1109,7 @@ test("on: each new agent's task ends with the line on $CCMP_ names; a fork, a re
   await spawn($, { subagentType: 'fork', fork: true })
   await spawn($, { resume: { agentId: 'agent-0' } })
   await spawn($, { subagentType: 'cc-modpack:reviewer' })
-  const noted = /^Look around\.\n\nSecret masking is on: a name of the form \$CCMP_<KIND>_<n> or \$CCMP_<n> stands for a secret that the cc-modpack plugin hid from you, .+ placeholder\.$/
+  const noted = /^Look around\.\n\nSecret masking is on: a name of the form \$CCMP_<KIND>_<n> or \$CCMP_<n> stands for a secret that the cc-modpack plugin hid from you, .+ placeholder\. When a test needs a fake key or token, have it generate a random one when it runs instead of typing one\.$/
   expect(tasks.length).toBe(5)
   expect(tasks.slice(0, 2).every((task) => noted.test(task))).toBe(true)
   expect(tasks.slice(2)).toEqual(['Look around.', 'Look around.', 'Look around.'])

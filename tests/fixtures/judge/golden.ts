@@ -1,4 +1,4 @@
-// Written by dump.py from dstack-reflector's Python surface; README.md names the command.
+// Written by dump.py from dstack-reflector's Python surface, with the pack's criteria; README.md names the command.
 // dstack-reflector is Copyright 2025 cognitive-glitch, under the Apache License 2.0 (Apache-2.0);
 // this repository's NOTICE file credits it.
 // The test kit loads only code files, so the JSON it printed sits in this module.
@@ -43,7 +43,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -52,7 +52,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on completeness against its stated job, including the request in `request` when that field is present.",
      "criteria": [
-      "A required part is missing, stubbed, or left as a placeholder, so it does not do its stated job.",
+      "A required part is missing, stubbed, left as a placeholder, or claimed done without being done, so it does not do its stated job.",
       "The main job is done but a named sub-part, caller, test, or document is left unfinished.",
       "Nothing it starts is left unfinished."
      ]
@@ -61,7 +61,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -70,9 +70,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -97,7 +97,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -137,7 +137,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -146,7 +146,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on completeness against its stated job, including the request in `request` when that field is present.",
      "criteria": [
-      "A required part is missing, stubbed, or left as a placeholder, so it does not do its stated job.",
+      "A required part is missing, stubbed, left as a placeholder, or claimed done without being done, so it does not do its stated job.",
       "The main job is done but a named sub-part, caller, test, or document is left unfinished.",
       "Nothing it starts is left unfinished."
      ]
@@ -155,7 +155,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -164,9 +164,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -191,7 +191,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -258,7 +258,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -267,7 +267,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on completeness against its stated job, including the request in `request` when that field is present.",
      "criteria": [
-      "A required part is missing, stubbed, or left as a placeholder, so it does not do its stated job.",
+      "A required part is missing, stubbed, left as a placeholder, or claimed done without being done, so it does not do its stated job.",
       "The main job is done but a named sub-part, caller, test, or document is left unfinished.",
       "Nothing it starts is left unfinished."
      ]
@@ -276,7 +276,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -285,9 +285,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -312,7 +312,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -352,7 +352,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -361,7 +361,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on completeness against its stated job, including the request in `request` when that field is present.",
      "criteria": [
-      "A required part is missing, stubbed, or left as a placeholder, so it does not do its stated job.",
+      "A required part is missing, stubbed, left as a placeholder, or claimed done without being done, so it does not do its stated job.",
       "The main job is done but a named sub-part, caller, test, or document is left unfinished.",
       "Nothing it starts is left unfinished."
      ]
@@ -370,7 +370,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -379,9 +379,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -406,7 +406,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -446,7 +446,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -455,7 +455,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on completeness against its stated job, including the request in `request` when that field is present.",
      "criteria": [
-      "A required part is missing, stubbed, or left as a placeholder, so it does not do its stated job.",
+      "A required part is missing, stubbed, left as a placeholder, or claimed done without being done, so it does not do its stated job.",
       "The main job is done but a named sub-part, caller, test, or document is left unfinished.",
       "Nothing it starts is left unfinished."
      ]
@@ -464,7 +464,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -473,9 +473,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -500,7 +500,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -543,7 +543,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the implementation plan in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -552,7 +552,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the implementation plan in `subject` on completeness against its stated job, including the request in `request` when that field is present.",
      "criteria": [
-      "A required part is missing, stubbed, or left as a placeholder, so it does not do its stated job.",
+      "A required part is missing, stubbed, left as a placeholder, or claimed done without being done, so it does not do its stated job.",
       "The main job is done but a named sub-part, caller, test, or document is left unfinished.",
       "Nothing it starts is left unfinished."
      ]
@@ -561,7 +561,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the implementation plan in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -570,9 +570,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the implementation plan in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -597,7 +597,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the implementation plan in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -613,7 +613,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the work done in this session in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -622,7 +622,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the work done in this session in `subject` on completeness against its stated job, including the request in `request` when that field is present.",
      "criteria": [
-      "A required part is missing, stubbed, or left as a placeholder, so it does not do its stated job.",
+      "A required part is missing, stubbed, left as a placeholder, or claimed done without being done, so it does not do its stated job.",
       "The main job is done but a named sub-part, caller, test, or document is left unfinished.",
       "Nothing it starts is left unfinished."
      ]
@@ -631,7 +631,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the work done in this session in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -640,9 +640,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the work done in this session in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -667,7 +667,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the work done in this session in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -709,7 +709,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -718,7 +718,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -727,9 +727,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -754,7 +754,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -794,7 +794,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -803,7 +803,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -812,9 +812,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -839,7 +839,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -906,7 +906,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -915,7 +915,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -924,9 +924,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -951,7 +951,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -991,7 +991,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -1000,7 +1000,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -1009,9 +1009,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -1036,7 +1036,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -1076,7 +1076,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -1085,7 +1085,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -1094,9 +1094,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -1121,7 +1121,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the code change in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -1164,7 +1164,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the implementation plan in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -1173,7 +1173,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the implementation plan in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -1182,9 +1182,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the implementation plan in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -1209,7 +1209,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the implementation plan in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -1225,7 +1225,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the work done in this session in `subject` on correctness.",
      "criteria": [
-      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.",
+      "It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.",
       "It works on the main path but mishandles a specific edge case, error path, or boundary value.",
       "No incorrect behavior is visible in it."
      ]
@@ -1234,7 +1234,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the work done in this session in `subject` on complexity.",
      "criteria": [
-      "It adds structure that is hard to follow: deep nesting, a long function with many branches, or an abstraction layer with a single use.",
+      "It adds structure that is hard to follow or that nothing needs: deep nesting, a long function with many branches, an abstraction layer with a single use, or an unused option, fallback, or compatibility layer.",
       "It is more involved than the task needs in one specific place, such as an extra parameter, flag, or indirection.",
       "It is as simple as the task allows."
      ]
@@ -1243,9 +1243,9 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the work done in this session in `subject` on filler and leftovers.",
      "criteria": [
-      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, or comments that restate the code.",
-      "It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.",
-      "It contains no filler, leftovers, or vague names."
+      "It contains filler that must not ship: dead or commented-out code, duplicated blocks, generic names such as helper or data, comments that restate the code or narrate the change, or prose that pads or hedges.",
+      "It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.",
+      "It contains no filler, leftovers, hedging, or vague names."
      ]
     },
     "concurrency": {
@@ -1270,7 +1270,7 @@ export const GOLDEN: unknown = {
      "type": "score",
      "instructions": "Rate the work done in this session in `subject` on design.",
      "criteria": [
-      "It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons.",
+      "It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it.",
       "It works within the structure but leaks an internal detail, duplicates an existing mechanism, or names something misleadingly.",
       "It fits the surrounding structure and its interfaces are clear."
      ]
@@ -1836,7 +1836,7 @@ export const GOLDEN: unknown = {
     }
    },
    "FAIL",
-   "- correctness: material defect (P(defect)=0.70) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.\nJudged by jev-1.14.0."
+   "- correctness: material defect (P(defect)=0.70) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.\nJudged by jev-1.14.0."
   ],
   [
    "write",
@@ -1911,7 +1911,7 @@ export const GOLDEN: unknown = {
     }
    },
    "UNCERTAIN",
-   "- correctness: material defect (P(defect)=0.70) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.\nJudged by jev-1.14.0."
+   "- correctness: material defect (P(defect)=0.70) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.\nJudged by jev-1.14.0."
   ],
   [
    "write",
@@ -1986,7 +1986,7 @@ export const GOLDEN: unknown = {
     }
    },
    "FAIL",
-   "- spec_completion: material defect (P(defect)=0.90) A required part is missing, stubbed, or left as a placeholder, so it does not do its stated job.\nJudged by jev-1.14.0."
+   "- spec_completion: material defect (P(defect)=0.90) A required part is missing, stubbed, left as a placeholder, or claimed done without being done, so it does not do its stated job.\nJudged by jev-1.14.0."
   ],
   [
    "write",
@@ -2286,7 +2286,7 @@ export const GOLDEN: unknown = {
     }
    },
    "UNCERTAIN",
-   "- slop: concrete concern (P(defect)=0.05) It contains one or two small leftovers, such as an unused import, a stale comment, or a vague name.\nJudged by jev-1.14.0."
+   "- slop: concrete concern (P(defect)=0.05) It contains one or two small leftovers, such as an unused import, a stale comment, a vague name, or a filler sentence.\nJudged by jev-1.14.0."
   ],
   [
    "write",
@@ -2574,7 +2574,7 @@ export const GOLDEN: unknown = {
     }
    },
    "FAIL",
-   "- correctness: material defect (P(defect)=0.90) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.\nJudged by jev-1.14.0."
+   "- correctness: material defect (P(defect)=0.90) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.\nJudged by jev-1.14.0."
   ],
   [
    "stop",
@@ -2637,7 +2637,7 @@ export const GOLDEN: unknown = {
     }
    },
    "UNCERTAIN",
-   "- correctness: material defect (P(defect)=0.90) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.\nJudged by jev-1.14.0."
+   "- correctness: material defect (P(defect)=0.90) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.\nJudged by jev-1.14.0."
   ],
   [
    "write",
@@ -2712,7 +2712,7 @@ export const GOLDEN: unknown = {
     }
    },
    "UNCERTAIN",
-   "- correctness: material defect (P(defect)=0.62) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.\nJudged by jev-1.14.0."
+   "- correctness: material defect (P(defect)=0.62) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.\nJudged by jev-1.14.0."
   ],
   [
    "plan",
@@ -2901,7 +2901,7 @@ export const GOLDEN: unknown = {
     }
    },
    "UNCERTAIN",
-   "- correctness: material defect (P(defect)=0.88) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input.\nJudged by jev-1.14.0."
+   "- correctness: material defect (P(defect)=0.88) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback.\nJudged by jev-1.14.0."
   ],
   [
    "stop",
@@ -3418,7 +3418,7 @@ export const GOLDEN: unknown = {
     }
    ],
    false,
-   "- correctness: material defect (P(defect)=0.80) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input. (part 1 of 2)\nCompleteness was not judged: the subject was split into 2 parts.\nJudged by jev-1.14.0."
+   "- correctness: material defect (P(defect)=0.80) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback. (part 1 of 2)\nCompleteness was not judged: the subject was split into 2 parts.\nJudged by jev-1.14.0."
   ],
   [
    "stop",
@@ -3489,7 +3489,7 @@ export const GOLDEN: unknown = {
     }
    ],
    false,
-   "- correctness: material defect (P(defect)=0.90) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input. (part 1 of 2)\nCompleteness was not judged: the subject was split into 2 parts.\nParts not judged: 1 of 2 (judge request failed: HTTP 400).\nJudged by m1."
+   "- correctness: material defect (P(defect)=0.90) It contains a defect that produces a wrong result, a crash, data loss, or a security hole on a realistic input, or it hides a failure behind a swallowed error or a silent fallback. (part 1 of 2)\nCompleteness was not judged: the subject was split into 2 parts.\nParts not judged: 1 of 2 (judge request failed: HTTP 400).\nJudged by m1."
   ],
   [
    "plan",
@@ -3866,7 +3866,7 @@ export const GOLDEN: unknown = {
     }
    ],
    false,
-   "- design: material defect (P(defect)=0.62) It puts a responsibility in the wrong place, breaks an existing interface contract, or couples parts that change for different reasons. (part 1 of 3)\nCompleteness was not judged: the subject was split into 3 parts.\nParts not judged: 1 of 3 (judge request timed out).\nJudged by jev-1.14.0, m2."
+   "- design: material defect (P(defect)=0.62) It puts a responsibility in the wrong place, breaks an existing interface contract, couples parts that change for different reasons, or patches around a broken structure instead of fixing it. (part 1 of 3)\nCompleteness was not judged: the subject was split into 3 parts.\nParts not judged: 1 of 3 (judge request timed out).\nJudged by jev-1.14.0, m2."
   ]
  ]
 }
