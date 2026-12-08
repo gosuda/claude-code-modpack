@@ -421,7 +421,16 @@ No session that could be run here offers `SendUserFile`, so the probe's deny nev
   - `CLAUDE_CODE_CHILD_NOTES_DIR`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_PID`, `CLAUDE_CODE_ENTRYPOINT`;
   - `CLAUDE_CODE_EXECPATH`, `CLAUDE_AUTO_BACKGROUND_TASKS`, `CLAUDE_CODE_ATTRIBUTION_HEADER`.
 
-  Unset them for every spike or live check.
+  Unset them for every spike or live check. `CLAUDE_CODE_ATTRIBUTION_HEADER` alone is enough to cause the 429 (next item).
+- **`CLAUDE_CODE_ATTRIBUTION_HEADER` off refuses plugin model calls.** Measured on 2.1.337 (2026-12-05) under `claude -p`, with the other child-session variables unset:
+  - With the variable `0`, `$.model.complete` (with or without `system`) and `$.model.stream` got HTTP 429 on the side-query lane, were sent again and were refused again. With it unset, all three answered.
+  - With it `0`, `$.model.fork` and `$.agent.spawn` answered.
+  - A type registered with its own `prompt`, `tools: []`, `omitClaudeMd` and `maxTurns: 1` answered too. Its requests carried 0 tools under `-p`, and 2 interactively (`SubagentHandback`, `advisor`).
+  - Its `agent.report` carried the whole reply. Interactively, its `turn.complete` answer was empty.
+  - It answered when spawned inside a hook, from a chain after the hook returned, and inside a `command.run` hook of an interactive session.
+  - A spawn's `model` takes only the aliases `sonnet`, `opus`, `haiku` and `fable`; a full id is refused. A type's `model` takes a full id.
+  - So while the variable is off, Decision memory and /omfg make each call as an agent of the pack's own type for its model (`hooks/core/calls.ts`). Live under `0`, an extraction queued its deltas and /omfg drafted a rule; with it unset, both called `$.model.complete`.
+  - Interactive check, with Code Mode and auto mode on and the variable `0` from user settings: a correction prompt was extracted and consolidated into a kept decision, and /omfg reached its question and saved the rule. Each call agent used only `SubagentHandback`, which carries the reply back in an interactive session; none used `advisor`. After `/reload-plugins` the type was registered again under the same name and /omfg drafted again. While a call ran, the status line read "Waiting for 1 background agent to finish".
 - **`session.start` holds the first model request.** In one `-p` run, the first request waited for a 6.5 s `session.start` hook. No feature compiles or renders there.
 - **Two `session.start` hooks.** `claude plugin validate` refuses two `session.start` hooks without a matcher.
 - **HTTP 400 retry.** After an HTTP 400 the engine resends the request without `data_flow`.

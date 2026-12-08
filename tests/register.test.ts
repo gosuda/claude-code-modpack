@@ -419,20 +419,22 @@ test(
 )
 
 const ATTRIBUTION_CASES = [
-  { header: '0', options: { decision_memory: true, omfg: true }, warns: '/omfg and Decision memory' },
-  { header: '0', options: { omfg: true }, warns: '/omfg' },
-  { header: '0', options: { loop_guard: true }, warns: null },
-  { header: '1', options: { decision_memory: true }, warns: null },
-  { header: undefined, options: { decision_memory: true }, warns: null },
+  { header: '0', options: { decision_memory: true, omfg: true }, note: '/omfg and Decision memory run their' },
+  { header: 'off', options: { omfg: true }, note: '/omfg runs its' },
+  { header: '0', options: { loop_guard: true }, note: null },
+  { header: '1', options: { decision_memory: true }, note: null },
+  { header: undefined, options: { decision_memory: true }, note: null },
 ] as const
 
-for (const { header, options, warns } of ATTRIBUTION_CASES) {
-  test('/modpack with CLAUDE_CODE_ATTRIBUTION_HEADER ' + (header ?? 'unset') + ' and ' + Object.keys(options).join(', ') + ' on ' + (warns === null ? 'warns of nothing' : 'warns that ' + warns + ' cannot run'), { options }, async ($, on) => {
+for (const { header, options, note } of ATTRIBUTION_CASES) {
+  test('/modpack with CLAUDE_CODE_ATTRIBUTION_HEADER ' + (header ?? 'unset') + ' and ' + Object.keys(options).join(', ') + ' on ' + (note === null ? 'shows the variable alone' : 'says the model calls run as agents'), { options }, async ($, on) => {
     mock.env(on, header === undefined ? {} : { CLAUDE_CODE_ATTRIBUTION_HEADER: header })
     on('settings.read', () => ({ value: {} }))
     const text = (await run($, 'modpack')).text ?? ''
-    if (warns === null) expect(text).not.toContain('Warnings')
-    else expect(text).toContain('\nWarnings\n  CLAUDE_CODE_ATTRIBUTION_HEADER is 0: in Claude Code 2.1.337 plugin model calls then fail with HTTP 429, so ' + warns + ' cannot run\n')
+    expect(text).toMatch(new RegExp('\\n {2}CLAUDE_CODE_ATTRIBUTION_HEADER +' + (header ?? 'unset') + '\\n'))
+    expect(text).not.toContain('Warnings')
+    if (note === null) expect(text).not.toContain('background agents')
+    else expect(text).toContain('\n  With the billing line off, ' + note + ' model calls as background agents, cc-modpack:model-call-<n> for each model.\n')
   })
 }
 

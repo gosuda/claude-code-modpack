@@ -1,4 +1,5 @@
 import type { Register } from 'claude-code'
+import { installModelCalls, ModelCalls } from './core/calls'
 import { parse } from './core/config'
 import { gui } from './core/gui'
 import { install, ownKeys, type FeatureContext, type FeatureModules } from './core/install'
@@ -37,6 +38,7 @@ export const register: Register = (on, options) => {
   const routes = routerFor(parsed.config, outbound, env)
   const judge = judgeFor(parsed.config, env, outbound, receipts)
   const rules = rulesFor(parsed.config, receipts)
+  const calls = parsed.config.decision_memory.enabled || parsed.config.omfg.enabled ? new ModelCalls() : null
   const ctx: FeatureContext = {
     outbound,
     ownKeys: ownKeys(options),
@@ -44,9 +46,12 @@ export const register: Register = (on, options) => {
     ...(routes === null ? {} : { routes }),
     ...(judge === null ? {} : { judge }),
     ...(rules === null ? {} : { rules }),
+    ...(calls === null ? {} : { calls }),
   }
   // The rule files stay current while a feature that reads them is on.
   if (rules !== null) watchRules(on, rules)
+  // A model call agent's report goes to the call that waits for it, never to the conversation.
+  if (calls !== null) installModelCalls(on, calls)
   // Each feature, wired as { tools, install: (settings, fellBack, ctx) => { installX(on, settings, fellBack, ctx) } }.
   const modules: FeatureModules = {
     stop_gate: { tools: [], install: (settings, fellBack, ctx) => { installStopGate(on, settings, fellBack, ctx) } },

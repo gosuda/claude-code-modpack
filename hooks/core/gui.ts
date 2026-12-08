@@ -1,5 +1,6 @@
 import type { EngineInterface, On, PluginOptions, PluginState } from 'claude-code'
 import * as v from '../vendor/valibot/index.mjs'
+import { attributionOff } from './calls.lib'
 import { JUDGE_ORIGINS, refusal, type Issue, type ModpackConfig, type ParseResult, type Provider } from './config'
 import { FEATURES, GROUPS, PLUGIN, SECRET_KEYS, type OptionKey, type SecretKey } from './features'
 import { hiddenTools, type FeatureContext, type FeatureModules } from './install'
@@ -204,16 +205,16 @@ function table(rows: readonly (readonly [string, string])[]): string[] {
 }
 
 /**
- * A warning while CLAUDE_CODE_ATTRIBUTION_HEADER is 0 and a feature that calls
- * $.model.complete is on: Claude Code 2.1.337 then answered every plugin model
- * call with HTTP 429. The setting is the person's; the pack never changes it.
+ * A line while CLAUDE_CODE_ATTRIBUTION_HEADER turns the billing line off and a
+ * feature that calls the model is on: those calls then run as background
+ * agents (core/calls.ts). The setting is the person's; the pack never changes it.
  */
-function attributionWarning(header: string | undefined, config: ModpackConfig): string | undefined {
-  if (header !== '0') return undefined
-  const blocked = FEATURES.filter((feature) => (feature.id === 'decision_memory' || feature.id === 'omfg') && config[feature.id].enabled)
-  if (blocked.length === 0) return undefined
-  const names = blocked.map((feature) => feature.label).join(' and ')
-  return 'CLAUDE_CODE_ATTRIBUTION_HEADER is 0: in Claude Code 2.1.337 plugin model calls then fail with HTTP 429, so ' + names + ' cannot run'
+function agentLaneNote(header: string | undefined, config: ModpackConfig): string | undefined {
+  if (!attributionOff(header)) return undefined
+  const running = FEATURES.filter((feature) => (feature.id === 'decision_memory' || feature.id === 'omfg') && config[feature.id].enabled)
+  if (running.length === 0) return undefined
+  const names = running.map((feature) => feature.label).join(' and ')
+  return '  With the billing line off, ' + names + ' ' + (running.length === 1 ? 'runs its' : 'run their') + ' model calls as background agents, ' + PLUGIN + ':model-call-<n> for each model.'
 }
 
 const PluginConfigs = v.object({ pluginConfigs: v.record(v.string(), v.unknown()) })
@@ -272,12 +273,15 @@ async function status($: EngineInterface, options: PluginOptions, parsed: ParseR
       ['DISABLE_ERROR_REPORTING', errorReporting ?? 'unset'],
       ['DISABLE_NON_ESSENTIAL_MODEL_CALLS', modelCalls ?? 'unset'],
       ['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE', codeMode ?? 'unset'],
+      ['CLAUDE_CODE_ATTRIBUTION_HEADER', attribution ?? 'unset'],
     ]),
   )
   // The engine does not tell a plugin whether Code Mode is in effect.
   lines.push('  The Code Mode row shows the variable, not this session: claude -p runs without Code Mode whatever it says.')
+  const lane = agentLaneNote(attribution, config)
+  if (lane !== undefined) lines.push(lane)
 
-  const warnings = [project, local, attributionWarning(attribution, config)].flatMap((line) => (line === undefined ? [] : [line]))
+  const warnings = [project, local].flatMap((line) => (line === undefined ? [] : [line]))
   if (warnings.length > 0) lines.push('', 'Warnings', ...warnings.map((line) => '  ' + line))
 
   lines.push('', issues.length === 0 ? 'No option problems.' : 'Option problems (each uses its default)')
