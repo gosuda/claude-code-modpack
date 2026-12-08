@@ -237,7 +237,7 @@ test('a request that names a mark goes to its provider with its key and model, w
   expect(await request(routingOf(ON, notes), net, ANTHROPIC, body(MARK))).toEqual({ value: STREAM })
   expect(net.sent.map(({ url }) => url)).toEqual([MINIMAX])
   const [sent] = net.sent
-  expect(sent?.init.headers).toEqual({ 'content-type': 'application/json', 'anthropic-version': '2023-06-01', authorization: 'Bearer ' + MINIMAX_KEY, 'user-agent': 'cc-modpack/0.4.0' })
+  expect(sent?.init.headers).toEqual({ 'content-type': 'application/json', 'anthropic-version': '2023-06-01', authorization: 'Bearer ' + MINIMAX_KEY, 'user-agent': 'cc-modpack/0.4.1' })
   expect(sent?.init.compress).toBe(undefined)
   const sentBody = parsed(sent)
   expect(Object.keys(sentBody).sort()).toEqual(['max_tokens', 'messages', 'model', 'stream', 'system', 'tools'])
