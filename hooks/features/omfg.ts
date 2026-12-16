@@ -1,4 +1,5 @@
 import type { EngineInterface, On } from 'claude-code'
+import { callModel, type ModelCalls } from '../core/calls'
 import type { ConfigPath } from '../core/config'
 import type { Enabled, FeatureContext } from '../core/install'
 import type { Outbound } from '../core/outbound'
@@ -28,6 +29,7 @@ type Drafting = {
   readonly outbound: Outbound
   readonly appliers: Appliers
   readonly fellBack: (note: string) => void
+  readonly calls: ModelCalls
 }
 
 /**
@@ -45,9 +47,10 @@ type Drafting = {
  * person alone.
  */
 export function installOmfg(on: On, settings: Enabled<'omfg'>, fellBack: (note: string) => void, ctx: FeatureContext, appliers: Appliers): void {
-  const { rules, outbound } = ctx
+  const { rules, outbound, calls } = ctx
   if (rules === undefined) throw new Error('no rule book was set up for this load')
-  const drafting: Drafting = { settings, rules, outbound, appliers, fellBack }
+  if (calls === undefined) throw new Error('no model calls were set up for this load')
+  const drafting: Drafting = { settings, rules, outbound, appliers, fellBack, calls }
 
   on('command.run', { command: 'omfg' }, async ($, e) => ({ text: await omfg($, drafting, e.args), isTextDisplayOnly: true })).catch(() => ({
     text: '/omfg did not finish, and wrote nothing.',
@@ -110,11 +113,10 @@ async function draft($: EngineInterface, drafting: Drafting, model: string, fold
     } catch (error) {
       return { kind: 'refused', reason: '/omfg sent nothing: the conversation could not be masked (' + oneLine(error) + ').', candidate: '' }
     }
-    const reply = await $.model.complete({ model, prompt, maxTokens: 4096, timeoutMs: DRAFT_TIMEOUT_MS })
-    if (!reply.isAnswered) {
-      const cause = reply.reason === 'api-error' ? 'API error ' + (reply.status ?? 'with no response') + ' (' + reply.error + ')' : reply.reason
-      drafting.fellBack('a draft failed: ' + cause)
-      return { kind: 'refused', reason: '/omfg got no draft from ' + model + ': ' + cause + '. Nothing was written.', candidate: '' }
+    const reply = await callModel($, drafting.calls, { model, prompt, maxTokens: 4096, timeoutMs: DRAFT_TIMEOUT_MS, description: '/omfg: draft a rule' })
+    if (reply.kind === 'failed') {
+      drafting.fellBack('a draft failed: ' + reply.reason)
+      return { kind: 'refused', reason: '/omfg got no draft from ' + model + ': ' + reply.reason + '. Nothing was written.', candidate: '' }
     }
     const drafted = readDraft(reply.text, folder)
     if (drafted.kind === 'draft') return drafted

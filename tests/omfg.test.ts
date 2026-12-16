@@ -192,9 +192,32 @@ test('a file that changed while the person chose, or a write the file system ref
 
 test('a model that gives no draft ends the run with its cause and a receipt', { options: { omfg: true } }, async ($, on) => {
   const seen = world(on, [], [])
-  expect((await omfg($, 'a')).text).toBe('/omfg got no draft from ' + SESSION_MODEL + ': API error 429 (rate_limit). Nothing was written.')
+  expect((await omfg($, 'a')).text).toBe('/omfg got no draft from ' + SESSION_MODEL + ': the model call failed (rate_limit, HTTP 429). Nothing was written.')
   expect(seen.questions).toEqual([])
-  expect(await modpack($)).toMatch(/\/omfg +on, fell back: a draft failed: API error 429 \(rate_limit\)/)
+  expect(await modpack($)).toMatch(/\/omfg +on, fell back: a draft failed: the model call failed \(rate_limit, HTTP 429\)/)
+})
+
+test("with the billing line off, the pack's model call agent drafts the rule in place of a direct model call", { options: { omfg: true } }, async ($, on) => {
+  const seen = world(on, [json(DRAFT)], ['Save'], {}, [], { HOME: '/home/u', CLAUDE_CODE_ATTRIBUTION_HEADER: '0' })
+  const spawns: string[] = []
+  const types: { readonly name: string; readonly model: string | undefined }[] = []
+  on('agent.register', ($$, e) => {
+    types.push({ name: e.name, model: e.model })
+    return { value: { agent: 'cc-modpack:' + e.name } }
+  })
+  on('agent.spawn', ($$, e) => {
+    spawns.push(e.description)
+    return { model: SESSION_MODEL, agentId: 'dropped-by-the-kit' }
+  })
+  on('agent.report', ($$, e) => ({ text: e.text }))
+  await omfg($, 'stop claiming tests pass')
+  // The kit drops a spawn's agentId and leaves its subagentType unset: tests/calls.test.ts follows a reply from its report.
+  // The session's model is a full id, which only an agent type takes.
+  expect(types).toEqual([{ name: 'model-call-1', model: SESSION_MODEL }])
+  expect(spawns).toEqual(['/omfg: draft a rule'])
+  expect(seen.prompts).toEqual([])
+  const report = await $.agent.report({ agentId: 'call-1', subagentType: 'cc-modpack:model-call-1', provider: { plugin: 'cc-modpack@inline', tier: 'user' }, status: 'completed', text: json(DRAFT) })
+  expect(report).toEqual({ consumed: "the pack reads its model call's reply itself" })
 })
 
 test('a rule dir under ~/ needs HOME', { options: { omfg: true, omfg_rule_dir: '~/rules' } }, async ($, on) => {

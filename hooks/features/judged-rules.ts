@@ -1,4 +1,5 @@
 import type { EngineInterface, On } from 'claude-code'
+import { CALL_AGENTS } from '../core/calls'
 import { ask, type JudgeClient } from '../core/judge'
 import { notice } from '../core/judge.lib'
 import type { Enabled, FeatureContext } from '../core/install'
@@ -94,6 +95,8 @@ async function judgeLater($: EngineInterface, judging: Judging, finished: Finish
     const unreached = unseen(rules)
     if (unreached > 0) judging.fellBack(unreached + ' judged ' + (unreached === 1 ? 'rule reads' : 'rules read') + ' only reasoning or tools other than Edit, Write and NotebookEdit, which Judged rules does not see')
     const agent = agentId === undefined ? null : await agentType($, agentId)
+    // The pack's own model call agent answers for Decision memory or /omfg: its reply is no one's work to judge.
+    if (agent !== null && CALL_AGENTS.test(agent)) return
     const subject = subjectOf(finished, agent)
     const output: Output = { content: finished.text, subject, target: await targetOf($, finished, agent ?? 'main') }
     const asked = candidates(rules, output, judging.repeats)

@@ -1,6 +1,7 @@
 import * as v from '../vendor/valibot/index.mjs'
 import type { FeatureConfig, ModpackConfig, Settings } from './config'
 import { FEATURES, SECRET_KEYS, type FeatureId } from './features'
+import type { ModelCalls } from './calls'
 import type { Outbound } from './outbound'
 import type { JudgeClient } from './judge'
 import type { EnvKeys } from './key-variable'
@@ -54,6 +55,13 @@ export type FeatureContext = {
    * setting points. After writing a rule file, call ctx.rules.forget().
    */
   readonly rules?: RuleBook
+  /**
+   * This load's model calls (core/calls.ts), set only while Decision memory or
+   * /omfg is on. Call callModel($, ctx.calls, request) in place of
+   * $.model.complete: it runs the call as a background agent while
+   * CLAUDE_CODE_ATTRIBUTION_HEADER is off, and never rejects.
+   */
+  readonly calls?: ModelCalls
 }
 
 const OwnKeyValue = v.pipe(v.string(), v.trim(), v.nonEmpty())

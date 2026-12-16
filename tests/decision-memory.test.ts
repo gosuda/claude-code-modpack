@@ -757,24 +757,45 @@ test('with Secret masking on and its key not yet read, the gate refuses: nothing
   expect((await compose($)).sections.map((section) => section.id)).toEqual(ids)
 })
 
-for (const [header, calls] of [
-  ['0', 1],
-  ['1', 2],
-] as const) {
-  test('a 429 with CLAUDE_CODE_ATTRIBUTION_HEADER at ' + header + (calls === 1 ? ' stops the model calls for the load' : ' stops nothing'), { options: ON }, async ($, on) => {
-    const at = floor(on, () => ({ isAnswered: false, reason: 'api-error', status: 429, error: 'rate_limit', usage: USAGE_ZERO }), { [KEY]: memoryOf({ consolidatedAt: T0 }) }, [], {
-      CLAUDE_CODE_ATTRIBUTION_HEADER: header,
-    })
-    await start($)
-    await submit($, 'For the cache, use SQLite, not Postgres.')
-    await at.clock.settle()
-    await submit($, 'Errors are one plain sentence, never a stack trace.')
-    await at.clock.settle()
-    expect(at.asked.length).toBe(calls)
-    const halted = /Claude Code answered HTTP 429 while CLAUDE_CODE_ATTRIBUTION_HEADER is 0, so Decision memory makes no more model calls until it reloads/
-    const status = await command($, 'modpack')
-    expect(status).toMatch(/a prompt was not read for decisions: the model call failed \(rate_limit, HTTP 429\)/)
-    if (calls === 1) expect(status).toMatch(halted)
-    else expect(status).not.toMatch(halted)
+test('a 429 leaves a receipt and stops nothing: the next prompt is read too', { options: ON }, async ($, on) => {
+  const at = floor(on, () => ({ isAnswered: false, reason: 'api-error', status: 429, error: 'rate_limit', usage: USAGE_ZERO }), { [KEY]: memoryOf({ consolidatedAt: T0 }) })
+  await start($)
+  await submit($, 'For the cache, use SQLite, not Postgres.')
+  await at.clock.settle()
+  await submit($, 'Errors are one plain sentence, never a stack trace.')
+  await at.clock.settle()
+  expect(at.asked.length).toBe(2)
+  expect(await command($, 'modpack')).toMatch(/a prompt was not read for decisions: the model call failed \(rate_limit, HTTP 429\)/)
+})
+
+test("with the billing line off, the pack's model call agent reads the prompt in place of a direct model call", { options: ON }, async ($, on) => {
+  const at = floor(on, extraction([CANDIDATE]), { [KEY]: memoryOf({ consolidatedAt: T0 }) }, [], { CLAUDE_CODE_ATTRIBUTION_HEADER: '0' })
+  const spawns: { readonly description: string; readonly prompt: string }[] = []
+  const types: { readonly name: string; readonly model: string | undefined }[] = []
+  on('agent.register', ($$, e) => {
+    types.push({ name: e.name, model: e.model })
+    return { value: { agent: 'cc-modpack:' + e.name } }
   })
-}
+  on('agent.spawn', ($$, e) => {
+    spawns.push({ description: e.description, prompt: e.prompt })
+    return { model: 'claude-haiku-5-5', agentId: 'dropped-by-the-kit' }
+  })
+  on('agent.report', ($$, e) => ({ text: e.text }))
+  on('agent.offer', () => ({ isOffered: true }))
+  await start($)
+  await submit($, 'For the cache, use SQLite, not Postgres.')
+  await at.clock.settle()
+  // The model is never offered a call agent's type.
+  const offered = (agent: string) => $.agent.offer({ agent, description: 'x', source: 'plugin', provider: { plugin: 'cc-modpack@inline', tier: 'user' } })
+  expect(await offered('cc-modpack:model-call-1')).toEqual({ isOffered: false })
+  expect(await offered('Explore')).toEqual({ isOffered: true })
+  // The kit drops a spawn's agentId and leaves its subagentType unset: tests/calls.test.ts follows a reply from its report.
+  expect(types).toEqual([{ name: 'model-call-1', model: 'haiku' }])
+  expect(spawns.map((spawn) => spawn.description)).toEqual(['Decision memory: read a prompt'])
+  expect(spawns[0]?.prompt.startsWith('<instructions>\n' + EXTRACT_SYSTEM + '\n</instructions>\n\n')).toBe(true)
+  expect(spawns[0]?.prompt.endsWith(JSON.stringify(EXTRACT_SCHEMA))).toBe(true)
+  expect(at.asked).toEqual([])
+  // A call agent's report never reaches the conversation.
+  const report = await $.agent.report({ agentId: 'call-1', subagentType: 'cc-modpack:model-call-1', provider: { plugin: 'cc-modpack@inline', tier: 'user' }, status: 'completed', text: reply([CANDIDATE]) })
+  expect(report).toEqual({ consumed: "the pack reads its model call's reply itself" })
+})
