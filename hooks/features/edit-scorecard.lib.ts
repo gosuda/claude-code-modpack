@@ -81,37 +81,6 @@ export function isClaudeFile(file: string, folder: string | null): boolean {
   return BOOKKEEPING.some((name) => isInside(path, lexicalJoin(folder, [name])))
 }
 
-/** The most refused calls kept for a retry; the oldest goes first. */
-export const MAX_OVERRIDES = 64
-
-// What a tool.call carries beside the call's own arguments, and differs from one call to the next.
-const PER_CALL: ReadonlySet<string> = new Set(['tool_use_id', 'requestMeta'])
-
-/** A call's identity for Overrides: the tool, every argument and the agent, keys sorted, never the call's own id. */
-export function callKey(call: Readonly<Record<string, unknown>>): string {
-  return JSON.stringify(Object.keys(call).filter((key) => !PER_CALL.has(key)).sort().map((key) => [key, call[key]]))
-}
-
-/**
- * The calls an ERROR refused, by callKey. The same call made again goes
- * through once, unreviewed: the model read the card and chose to keep it.
- * Any other call, even one writing the same text, is reviewed.
- */
-export class Overrides {
-  readonly #keys = new Set<string>()
-
-  add(key: string): void {
-    this.#keys.add(key)
-    const oldest = this.#keys.values().next()
-    if (this.#keys.size > MAX_OVERRIDES && oldest.done !== true) this.#keys.delete(oldest.value)
-  }
-
-  /** Whether the call was refused before; a true answer uses up the retry. */
-  take(key: string): boolean {
-    return this.#keys.delete(key)
-  }
-}
-
 /** One file's changes in a turn: their texts joined in order, and how many edits made them. */
 export type TurnFile = { readonly file: string; readonly text: string; readonly edits: number }
 
@@ -156,17 +125,16 @@ const SOURCE = 'From the cc-modpack judge, not the user.'
 const SCALE = `@ is the highest P(defect): ${VERDICT_WORDS.FAIL} from ${FAIL_AT.toFixed(2)}, ${VERDICT_WORDS.PASS} below ${PASS_BELOW.toFixed(2)}.`
 
 /** The last line of a card the model reads: where it came from, how to read its score, and what to do. */
-export const ADVICE: { readonly [V in Exclude<Verdict, 'PASS'> | 'REFUSED']: string } = {
-  REFUSED: `${SOURCE} ${SCALE} The edit was refused and not made. Fix each material defect above and edit again; if the judge is wrong, repeat the same edit unchanged and say in one line why.`,
-  FAIL: `${SOURCE} ${SCALE} Fix each material defect above before going on, or say in one line why the judge is wrong.`,
+export const ADVICE: { readonly [V in Exclude<Verdict, 'PASS'>]: string } = {
+  FAIL: `${SOURCE} ${SCALE} ERROR: do not repeat the behavior above. Fix every material defect above before going on, and say in one line why each is a defect; if the judge is wrong, say in one line why, with evidence.`,
   UNCERTAIN: `${SOURCE} ${SCALE} Advisory: check each concern above, fix the real ones, and go on.`,
 }
 
 /** A judged review, as card reads it. */
 export type Scored = Omit<Extract<ReviewResult, { readonly kind: 'scorecard' }>, 'kind'>
 
-/** How a card came: with its call, refusing its call, after its call returned, or at the end of a turn over its edits. */
-export type When = { readonly kind: 'in-time' } | { readonly kind: 'refused' } | { readonly kind: 'late' } | { readonly kind: 'turn-end'; readonly edits: number }
+/** How a card came: with its call, after its call returned, or at the end of a turn over its edits. */
+export type When = { readonly kind: 'in-time' } | { readonly kind: 'late' } | { readonly kind: 'turn-end'; readonly edits: number }
 
 /** What a card names: the feature, what it reviewed ('' for nothing named), and how it came. */
 export type Label = { readonly feature: 'Edit scorecard' | 'Plan scorecard'; readonly target: string; readonly when: When }
@@ -175,8 +143,6 @@ function whenText(of: When): string | null {
   switch (of.kind) {
     case 'in-time':
       return null
-    case 'refused':
-      return '(edit refused)'
     case 'late':
       return '(arrived late)'
     case 'turn-end':
@@ -197,7 +163,7 @@ function head(label: Label, mark: string | null): string {
 export function card(label: Label, { verdict, risk, scorecard }: Scored): string {
   const shown = `${head(label, MARKS[verdict] + ' ' + scoreText(risk))}:\n${scorecard}`
   if (verdict === 'PASS') return shown
-  return shown + '\n' + ADVICE[label.when.kind === 'refused' ? 'REFUSED' : verdict]
+  return shown + '\n' + ADVICE[verdict]
 }
 
 /** The line a review the judge did not give shows. */
