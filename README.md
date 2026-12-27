@@ -107,7 +107,7 @@ Seventeen switches. Each name links to how the feature works and where it stops.
 | Switch | What it does | Sends | Costs | Needs |
 |---|---|---|---|---|
 | [Stop gate](#stop-gate) | The judge reviews Claude's last reply when Claude stops, and a clear defect blocks that stop once | The reply, to the judge | Judge calls | A judge key |
-| [Edit scorecard](#edit-scorecard-and-plan-scorecard) | The judge scores each edit before it is written; an ERROR refuses it, a WARN reaches Claude as advice | Each change, to the judge | Judge calls | A judge key |
+| [Edit scorecard](#edit-scorecard-and-plan-scorecard) | The judge scores each edit before it is written; an ERROR or a WARN reaches Claude as advice to correct it | Each change, to the judge | Judge calls | A judge key |
 | [Plan scorecard](#edit-scorecard-and-plan-scorecard) | The judge scores an approved plan, as advice for the next step | The plan, to the judge | Judge calls | A judge key |
 | [Priority review](#priority-review) | `/prio-review [base]` runs 1 to 16 read-only reviewers that rank findings P0 to P3 and give a verdict | The change, to Claude reviewer agents | Claude usage | git |
 | [Stream rules](#stream-rules-and-judged-rules) | Checks tool calls against your rule files, and reminds Claude of a rule its reply broke | Nothing | None | Rule files |
@@ -231,7 +231,7 @@ A judge failure never blocks. With no key, an HTTP error, a malformed answer or 
 ### Edit scorecard and Plan scorecard
 
 - Every outcome shows you a notice row whose head names the verdict and its score: `✓ PASS @0.04`, `! WARN @0.42` or `✗ ERROR @0.83`. The score is the highest defect probability the judge gave any dimension. ERROR starts at 0.70. PASS needs a score below 0.30 and "no concern" as the judge's likeliest answer on every dimension, so a WARN can carry a low score when the judge's likeliest answer is a concern.
-- Edit scorecard reviews an edit before it is written. An ERROR refuses it, so the file stays as it was, and Claude reads the card as the refusal. The same edit made again goes through unreviewed, so a wrong verdict costs one retry. A WARN lets the edit run and reaches Claude as the call's context.
+- Edit scorecard reviews an edit before it is written. An ERROR lets the edit run and reaches Claude as the call's context, advising it strongly to fix each material defect, say why it is a defect, and not repeat that behavior. The same edit made again is reviewed again. A WARN likewise reaches Claude as context.
 - Plan scorecard reviews a plan after you approve it, so its ERROR advises and never refuses.
 - Each card Claude reads ends with a line that says it comes from the pack's judge, not from you, explains the score, and says what to do.
 - The judge rates each change on correctness, completeness, complexity, filler, concurrency, performance and design. Its criteria count a swallowed error or silent fallback, work claimed done but not done, an option or compatibility layer nothing needs, a comment that narrates the change, padded or hedged prose, and a patch around a broken structure.
